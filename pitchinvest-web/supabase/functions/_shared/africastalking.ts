@@ -21,7 +21,12 @@ export async function sendSms(phone: string, message: string): Promise<SendSmsRe
   const body = new URLSearchParams({ username: AT_USERNAME, to, message })
   if (AT_SENDER_ID) body.set('from', AT_SENDER_ID)
 
-  const response = await fetch('https://api.africastalking.com/version1/messaging', {
+  const endpoint =
+    AT_USERNAME.trim().toLowerCase() === 'sandbox'
+      ? 'https://api.sandbox.africastalking.com/version1/messaging'
+      : 'https://api.africastalking.com/version1/messaging'
+
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       apiKey: AT_API_KEY,

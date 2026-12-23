@@ -393,10 +393,23 @@ function normalizePhone(raw: string): string {
 }
 
 function humanError(err: unknown): string {
-  if (err instanceof Error) return err.message
-  if (typeof err === 'string') return err
-  if (err && typeof err === 'object' && 'message' in err) {
-    return String((err as { message: unknown }).message)
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Une erreur inconnue est survenue.'
+
+  if (/rate limit|over_email_send_rate_limit|429/i.test(raw)) {
+    return 'Trop de codes e-mail ont été demandés. Attendez environ une heure, puis réessayez.'
   }
-  return 'Une erreur inconnue est survenue.'
+  if (/phone provider|Unsupported phone|phone_provider_disabled/i.test(raw)) {
+    return 'L’envoi SMS n’est pas activé sur ce projet.'
+  }
+  if (/sms|africastalking|hook/i.test(raw)) {
+    return `L’envoi SMS a échoué · ${raw}`
+  }
+  return raw
 }

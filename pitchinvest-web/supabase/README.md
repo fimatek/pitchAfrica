@@ -44,10 +44,15 @@ Ne pas lancer `supabase config push` depuis ce dépôt : le `site_url` local
 
 ## Hook SMS (Auth)
 
-Dans le dashboard Supabase : **Authentication → Hooks → Send SMS hook** →
-pointer vers l'Edge Function `send-sms`. Copier le secret généré dans
-`SEND_SMS_HOOK_SECRET`. Sans hook configuré, Supabase peut aussi utiliser
-Twilio/MessageBird nativement (Authentication → Providers → Phone).
+Dans le dashboard Supabase : **Authentication → Providers → Phone** doit être
+activé, puis **Authentication → Hooks → Send SMS hook** doit pointer vers
+l'Edge Function `send-sms`. Copier le secret généré dans
+`SEND_SMS_HOOK_SECRET`. Sans provider téléphone activé, Auth répond
+`phone_provider_disabled` et aucun SMS n'est envoyé.
+
+Le fournisseur e-mail intégré de Supabase est limité à **2 messages par heure**
+tant qu'un SMTP personnalisé n'est pas configuré. Au-delà, Auth répond
+`over_email_send_rate_limit`.
 
 ## Webhook Flutterwave
 

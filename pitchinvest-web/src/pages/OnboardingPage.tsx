@@ -145,14 +145,15 @@ export function OnboardingPage() {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error('[PitchInvest] sendOtp failed:', err)
-      if (/phone provider|Unsupported phone|sms/i.test(message)) {
-        update('authChannel', 'email')
+      if (/phone provider|Unsupported phone|sms n’est pas activé|phone_provider_disabled/i.test(message)) {
         setOtpError(
           'Le SMS n’est pas encore activé sur ce projet. Utilisez un e-mail pour recevoir le code.',
         )
         return
       }
-      setOtpError(`Envoi OTP impossible · ${message}`)
+      setOtpError(message.startsWith('Trop de codes') || message.startsWith('L’envoi')
+        ? message
+        : `Envoi OTP impossible · ${message}`)
     }
   }
 
