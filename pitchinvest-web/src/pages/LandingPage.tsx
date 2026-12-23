@@ -26,11 +26,10 @@ import { VideoCard } from '../components/yt/VideoCard'
 import type { LandingLang, LandingStrings } from '../content/landingCopy'
 import { LANDING_COPY } from '../content/landingCopy'
 import {
-  MOCK_PITCH_PROJECTS,
   SECTOR_FILTERS,
   STATUS_META,
-  type PitchProjectMock,
 } from '../content/mockProjects'
+import { usePitches, type PitchProject } from '../lib/api'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
 
@@ -51,11 +50,12 @@ export function LandingPage() {
   const [lang, setLang] = useState<LandingLang>('fr')
   const [search, setSearch] = useState('')
   const [chip, setChip] = useState<ChipId>('Tout')
-  const [highlighted, setHighlighted] = useState<PitchProjectMock | null>(null)
+  const [highlighted, setHighlighted] = useState<PitchProject | null>(null)
+  const { data: pitches = [], isLoading } = usePitches()
 
   const copy = useMemo(() => LANDING_COPY[lang], [lang])
-  const featured = MOCK_PITCH_PROJECTS[0]
-  const otherProjects = MOCK_PITCH_PROJECTS.slice(1)
+  const featured = pitches[0] ?? null
+  const otherProjects = pitches.slice(1)
 
   const filteredHome = useMemo(() => {
     if (chip === 'Tout') return otherProjects
@@ -68,12 +68,12 @@ export function LandingPage() {
   useEffect(() => {
     const handler = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
-      const next = MOCK_PITCH_PROJECTS.find((p) => p.id === id)
+      const next = pitches.find((p) => p.id === id)
       if (next) setHighlighted(next)
     }
     window.addEventListener('pitch:open-project', handler)
     return () => window.removeEventListener('pitch:open-project', handler)
-  }, [])
+  }, [pitches])
 
   return (
     <AppShell
@@ -97,11 +97,18 @@ export function LandingPage() {
         </div>
 
         {/* Hero featured : on copie la /watch YouTube pour le bandeau d’ouverture */}
-        <FeaturedHero
-          copy={copy}
-          project={featured}
-          onPlay={() => setHighlighted(featured)}
-        />
+        {isLoading || !featured ? (
+          <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr,1fr]">
+            <div className="aspect-video animate-pulse rounded-2xl bg-surface-strong" />
+            <div className="h-64 animate-pulse rounded-2xl bg-surface-strong" />
+          </div>
+        ) : (
+          <FeaturedHero
+            copy={copy}
+            project={featured}
+            onPlay={() => setHighlighted(featured)}
+          />
+        )}
 
         {/* Tendances PitchInvest */}
         <section className="mt-12" aria-labelledby="trending-title">
@@ -119,15 +126,30 @@ export function LandingPage() {
             </PitchLink>
           </header>
 
-          <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredHome.map((project) => (
-              <VideoCard
-                key={project.id}
-                project={project}
-                onOpen={() => setHighlighted(project)}
-              />
-            ))}
-          </div>
+          {isLoading ? (
+            <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div key={index} className="animate-pulse space-y-3">
+                  <div className="aspect-video w-full rounded-xl bg-surface-strong" />
+                  <div className="h-4 w-3/4 rounded bg-surface-strong" />
+                </div>
+              ))}
+            </div>
+          ) : filteredHome.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border bg-surface-dim p-8 text-center text-[14px] text-ink-muted">
+              Aucun pitch publié pour cette sélection.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredHome.map((project) => (
+                <VideoCard
+                  key={project.id}
+                  project={project}
+                  onOpen={() => setHighlighted(project)}
+                />
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Section piliers (3 cartes YouTube-Shorts inspirées) */}
@@ -300,7 +322,7 @@ function FeaturedHero({
   onPlay,
 }: {
   copy: LandingStrings
-  project: PitchProjectMock
+  project: PitchProject
   onPlay: () => void
 }) {
   const gradient = projectPosterGradient(project.id)

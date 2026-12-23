@@ -57,13 +57,17 @@ export function NotificationsBell() {
   if (!realMode) {
     return (
       <PitchButton
-        aria-label="Notifications (maquette)"
+        aria-label={isSupabaseConfigured ? 'Connectez-vous pour voir les notifications' : 'Notifications (maquette)'}
         variant="icon"
-        onClick={() =>
+        onClick={() => {
+          if (isSupabaseConfigured) {
+            navigate('/inscription')
+            return
+          }
           window.alert(
             'Notifications fictives : nouvelle offre, rappel pitch live, projet financé.',
           )
-        }
+        }}
       >
         <BellIcon />
       </PitchButton>

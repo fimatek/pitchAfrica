@@ -46,7 +46,10 @@ export function buildFlutterwaveConfig(
     currency: input.currency,
     payment_options:
       input.paymentOptions ?? 'card, mobilemoneyghana, mobilemoneyfranco, mobilemoneyuganda, ussd',
-    redirect_url: env.flutterwave.redirectUrl,
+    redirect_url:
+      env.flutterwave.redirectUrl && !env.flutterwave.redirectUrl.includes('localhost')
+        ? env.flutterwave.redirectUrl
+        : `${window.location.origin}/investisseur`,
     customer: {
       email: input.customerEmail || 'demo@pitchinvest.com',
       phone_number: input.customerPhone || '00000000',

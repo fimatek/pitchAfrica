@@ -23,11 +23,14 @@ import {
   type CreateOfferInput,
 } from './offers'
 import {
+  claimUnownedPitch,
   createPitch,
   getPitch,
   getPitchDetail,
+  listFundedPercentages,
   listOwnedPitches,
   listPitches,
+  listUnownedPitches,
   type CreatePitchInput,
 } from './pitches'
 import type { PitchProject } from './types'
@@ -43,6 +46,8 @@ export const queryKeys = {
   ownedPitches: (userId: string) => ['pitches', 'owned', userId] as const,
   watchlist: (userId: string) => ['watchlist', userId] as const,
   portfolio: (userId: string) => ['portfolio', userId] as const,
+  unownedPitches: ['pitches', 'unowned'] as const,
+  funded: (ids: string[]) => ['pitch-funded', ...ids] as const,
 }
 
 /** Feed public. */
@@ -107,6 +112,38 @@ export function useOwnedPitches(userId: string | undefined) {
     queryKey: queryKeys.ownedPitches(userId ?? 'anon'),
     queryFn: () => listOwnedPitches(userId as string),
     enabled: Boolean(userId) && isSupabaseConfigured,
+  })
+}
+
+/** Pitchs catalogue sans porteur. */
+export function useUnownedPitches(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.unownedPitches,
+    queryFn: listUnownedPitches,
+    enabled: enabled && isSupabaseConfigured,
+  })
+}
+
+/** Pourcentages financés pour une liste de pitchs. */
+export function useFundedPercentages(pitchIds: string[]) {
+  return useQuery({
+    queryKey: queryKeys.funded(pitchIds),
+    queryFn: () => listFundedPercentages(pitchIds),
+    enabled: pitchIds.length > 0 && isSupabaseConfigured,
+  })
+}
+
+export function useClaimPitch(ownerId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pitchId: string) => claimUnownedPitch(pitchId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pitches })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unownedPitches })
+      if (ownerId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.ownedPitches(ownerId) })
+      }
+    },
   })
 }
 

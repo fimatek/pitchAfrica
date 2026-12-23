@@ -21,6 +21,7 @@ import { Link } from 'react-router-dom'
 
 import { PitchButton } from '../components/PitchButton'
 import { PitchLink } from '../components/PitchLink'
+import { RequireAuth } from '../components/RequireAuth'
 import { AppShell } from '../components/yt/AppShell'
 import {
   BellIcon,
@@ -56,10 +57,14 @@ import type { LandingLang } from '../content/landingCopy'
 import { useAuth } from '../context/AuthContext'
 import {
   useMyOffers,
+  usePitches,
   usePortfolio,
   useUpdateEscrowMilestone,
   useWatchlist,
+  type PitchProject,
 } from '../lib/api'
+import { TICKET_BUCKETS } from '../content/onboarding'
+import { countryFlag } from '../lib/countryFlags'
 import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
@@ -86,13 +91,43 @@ const OFFER_STATUS_LABEL: Record<
 export function InvestorDashboardPage() {
   const [lang, setLang] = useState<LandingLang>('fr')
   const dashboard = INVESTOR_DASHBOARD
-  const { profile, capitalDeployedSeries, juryInvites, reviews } = dashboard
-
-  const { user } = useAuth()
+  const { user, profile: authProfile } = useAuth()
   const { data: remotePortfolio = [] } = usePortfolio(user?.id)
   const { data: remoteOffers = [] } = useMyOffers(user?.id)
   const { data: remoteWatchlist = [] } = useWatchlist(user?.id)
+  const { data: allPitches = [] } = usePitches()
   const milestoneMutation = useUpdateEscrowMilestone(user?.id)
+
+  const ticket = TICKET_BUCKETS.find((bucket) => bucket.id === authProfile?.ticket_bucket)
+  const profile = useMemo<InvestorProfile>(() => {
+    if (!isSupabaseConfigured || !authProfile) return dashboard.profile
+    return {
+      name: authProfile.full_name,
+      role: 'Investisseur PitchInvest',
+      country: authProfile.country ?? 'Afrique',
+      countryFlag: countryFlag(authProfile.country),
+      joinedLabel: 'Compte PitchInvest actif',
+      ticketMinUsd: ticket?.minUsd ?? 0,
+      ticketMaxUsd: ticket?.maxUsd ?? 0,
+      sectorsOfInterest: authProfile.sectors ?? [],
+      reputation: 0,
+      reviewsCount: 0,
+      initials: avatarInitials(authProfile.full_name) || 'PI',
+      bio: authProfile.bio ?? '',
+      publicProfile: true,
+    }
+  }, [authProfile, dashboard.profile, ticket])
+
+  const capitalDeployedSeries = isSupabaseConfigured
+    ? []
+    : dashboard.capitalDeployedSeries
+  const juryInvites = isSupabaseConfigured ? [] : dashboard.juryInvites
+  const reviews = isSupabaseConfigured ? [] : dashboard.reviews
+  const projectsById = useMemo(() => {
+    const map = new Map<string, PitchProject>()
+    allPitches.forEach((pitch) => map.set(pitch.id, pitch))
+    return map
+  }, [allPitches])
 
   // Mode réel : escrow + offres + watchlist Supabase. Mode maquette : persona Adèle.
   const savedProjects: SavedProject[] = isSupabaseConfigured
@@ -104,9 +139,11 @@ export function InvestorDashboardPage() {
     : dashboard.savedProjects
 
   const [portfolio, setPortfolio] = useState<PortfolioDeal[]>(
-    dashboard.portfolio,
+    isSupabaseConfigured ? [] : dashboard.portfolio,
   )
-  const [openOffers, setOpenOffers] = useState<OpenOffer[]>(dashboard.openOffers)
+  const [openOffers, setOpenOffers] = useState<OpenOffer[]>(
+    isSupabaseConfigured ? [] : dashboard.openOffers,
+  )
   useEffect(() => {
     if (!isSupabaseConfigured) return
     setPortfolio(remotePortfolio)
@@ -195,6 +232,7 @@ export function InvestorDashboardPage() {
   }
 
   return (
+    <RequireAuth lang={lang} onChangeLang={setLang} roleHint="investisseur">
     <AppShell lang={lang} onChangeLang={setLang}>
       <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <WelcomeHero
@@ -218,6 +256,7 @@ export function InvestorDashboardPage() {
           <div className="min-w-0 space-y-6">
             <PortfolioSection
               deals={filteredPortfolio}
+              projectsById={projectsById}
               statusFilter={statusFilter}
               onChangeStatusFilter={setStatusFilter}
               totalDeals={portfolio.length}
@@ -227,6 +266,7 @@ export function InvestorDashboardPage() {
             <CapitalDeployedCard series={capitalDeployedSeries} />
             <OpenOffersSection
               offers={openOffers}
+              projectsById={projectsById}
               onUpdate={updateOfferStatus}
             />
           </div>
@@ -237,8 +277,8 @@ export function InvestorDashboardPage() {
               reviewsCount={profile.reviewsCount}
               reviews={reviews}
             />
-            <WatchlistCard saved={savedProjects} />
-            <JuryInvitesCard invites={juryInvites} />
+            <WatchlistCard saved={savedProjects} projectsById={projectsById} />
+            <JuryInvitesCard invites={juryInvites} projectsById={projectsById} />
             <PreferencesCard
               profile={profile}
               publicProfile={publicProfile}
@@ -248,6 +288,7 @@ export function InvestorDashboardPage() {
         </div>
       </div>
     </AppShell>
+    </RequireAuth>
   )
 }
 
@@ -413,6 +454,7 @@ const STATUS_TABS: Array<{ id: 'all' | DealStatus; label: string }> = [
 
 function PortfolioSection({
   deals,
+  projectsById,
   statusFilter,
   onChangeStatusFilter,
   totalDeals,
@@ -420,6 +462,7 @@ function PortfolioSection({
   onDisputeMilestone,
 }: {
   deals: PortfolioDeal[]
+  projectsById: Map<string, PitchProject>
   statusFilter: 'all' | DealStatus
   onChangeStatusFilter: (next: 'all' | DealStatus) => void
   totalDeals: number
@@ -470,6 +513,7 @@ function PortfolioSection({
             <DealRow
               key={deal.id}
               deal={deal}
+              project={projectsById.get(deal.projectId) ?? getProjectById(deal.projectId)}
               onRelease={(milestoneId) =>
                 onReleaseMilestone(deal.id, milestoneId)
               }
@@ -486,14 +530,15 @@ function PortfolioSection({
 
 function DealRow({
   deal,
+  project,
   onRelease,
   onDispute,
 }: {
   deal: PortfolioDeal
+  project: PitchProject | ReturnType<typeof getProjectById>
   onRelease: (milestoneId: string) => void
   onDispute: (milestoneId: string) => void
 }) {
-  const project = getProjectById(deal.projectId)
   if (!project) return null
   const statusMeta = DEAL_STATUS_META[deal.status]
   const channel = PAYMENT_CHANNEL_META[deal.paymentChannel]
@@ -777,9 +822,11 @@ function CapitalDeployedCard({ series }: { series: CapitalDeployedPoint[] }) {
 
 function OpenOffersSection({
   offers,
+  projectsById,
   onUpdate,
 }: {
   offers: OpenOffer[]
+  projectsById: Map<string, PitchProject>
   onUpdate: (offerId: string, next: OpenOfferStatus) => void
 }) {
   if (offers.length === 0) return null
@@ -796,6 +843,7 @@ function OpenOffersSection({
           <OpenOfferRow
             key={offer.id}
             offer={offer}
+            project={projectsById.get(offer.projectId) ?? getProjectById(offer.projectId)}
             onUpdate={(next) => onUpdate(offer.id, next)}
           />
         ))}
@@ -806,12 +854,13 @@ function OpenOffersSection({
 
 function OpenOfferRow({
   offer,
+  project,
   onUpdate,
 }: {
   offer: OpenOffer
+  project: PitchProject | ReturnType<typeof getProjectById>
   onUpdate: (next: OpenOfferStatus) => void
 }) {
-  const project = getProjectById(offer.projectId)
   if (!project) return null
   const meta = OFFER_STATUS_LABEL[offer.status]
   return (
@@ -966,7 +1015,13 @@ function StarsRow({ rating, small }: { rating: number; small?: boolean }) {
  *  Watchlist
  * ──────────────────────────────────────────────────────────────────────────── */
 
-function WatchlistCard({ saved }: { saved: SavedProject[] }) {
+function WatchlistCard({
+  saved,
+  projectsById,
+}: {
+  saved: SavedProject[]
+  projectsById: Map<string, PitchProject>
+}) {
   return (
     <section className="rounded-2xl border border-border bg-white p-5">
       <header className="flex items-center justify-between">
@@ -975,7 +1030,7 @@ function WatchlistCard({ saved }: { saved: SavedProject[] }) {
       </header>
       <ul className="mt-3 space-y-3">
         {saved.map((entry) => {
-          const project = getProjectById(entry.projectId)
+          const project = projectsById.get(entry.projectId) ?? getProjectById(entry.projectId)
           if (!project) return null
           return (
             <li
@@ -1016,7 +1071,13 @@ function WatchlistCard({ saved }: { saved: SavedProject[] }) {
  *  Jury invites
  * ──────────────────────────────────────────────────────────────────────────── */
 
-function JuryInvitesCard({ invites }: { invites: JuryInvite[] }) {
+function JuryInvitesCard({
+  invites,
+  projectsById,
+}: {
+  invites: JuryInvite[]
+  projectsById: Map<string, PitchProject>
+}) {
   return (
     <section className="rounded-2xl border border-border bg-white p-5">
       <header className="flex items-center justify-between">
@@ -1025,7 +1086,7 @@ function JuryInvitesCard({ invites }: { invites: JuryInvite[] }) {
       </header>
       <ul className="mt-3 space-y-3">
         {invites.map((invite) => {
-          const project = getProjectById(invite.projectId)
+          const project = projectsById.get(invite.projectId) ?? getProjectById(invite.projectId)
           if (!project) return null
           const filled = (invite.jurySignedUp / invite.jurySpotsTotal) * 100
           return (

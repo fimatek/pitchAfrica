@@ -19,7 +19,9 @@ import {
   type ProjectStatusMock,
 } from '../content/mockProjects'
 import type { LandingLang } from '../content/landingCopy'
-import { usePitches, type PitchProject } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import { usePitches, useWatchlist, type PitchProject } from '../lib/api'
+import { isSupabaseConfigured } from '../lib/env'
 
 const SECTOR_CHIPS = SECTOR_FILTERS.map((label) => ({
   id: label,
@@ -37,6 +39,9 @@ export function InvestorFeedPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [lang, setLang] = useState<LandingLang>('fr')
   const { data: pitches = [], isLoading } = usePitches()
+  const { user } = useAuth()
+  const { data: watchlist = [] } = useWatchlist(user?.id)
+  const savedOnly = searchParams.get('saved') === 'true'
 
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [sector, setSector] = useState<(typeof SECTOR_FILTERS)[number]>(
@@ -93,8 +98,16 @@ export function InvestorFeedPage() {
       const matchesCountry = country === 'Tous pays' || project.country === country
       const matchesAmount = bucketPredicate(project.amountUsdEquivalent)
       const matchesStatus = status === 'all' || project.status === status
+      const matchesSaved =
+        !savedOnly ||
+        (isSupabaseConfigured && watchlist.some((entry) => entry.pitchId === project.id))
       return (
-        matchesText && matchesSector && matchesCountry && matchesAmount && matchesStatus
+        matchesText &&
+        matchesSector &&
+        matchesCountry &&
+        matchesAmount &&
+        matchesStatus &&
+        matchesSaved
       )
     })
 
@@ -104,7 +117,7 @@ export function InvestorFeedPage() {
       }
       return b.views - a.views
     })
-  }, [amountBucket, country, pitches, prioritizeMatches, query, sector, status])
+  }, [amountBucket, country, pitches, prioritizeMatches, query, savedOnly, sector, status, watchlist])
 
   const resetFilters = () => {
     setSector('Tous')

@@ -7,10 +7,11 @@
  *  - Sinon, on retombe sur un mode "mock" purement local : la promesse est
  *    résolue immédiatement, et l'utilisateur est synthétisé en mémoire.
  *
- * Ce contexte volontairement minimaliste expose 4 actions :
- *  - `sendOtp(phone)` : envoie le SMS (ou simule l'envoi).
- *  - `verifyOtp(phone, code)` : valide le code et hydrate `user`.
- *  - `signOut()` : déconnecte côté Supabase (ou efface le mock local).
+ * Ce contexte expose :
+ *  - `sendOtp(phone)` / `verifyOtp(phone, code)` : SMS OTP.
+ *  - `sendEmailOtp(email)` / `verifyEmailOtp(email, code)` : repli e-mail si le
+ *    provider téléphone n'est pas encore activé côté Supabase.
+ *  - `signOut()` : déconnecte.
  *  - `upsertProfile(payload)` : enregistre/écrase la ligne `public.profiles`.
  */
 
@@ -24,6 +25,7 @@ import {
   type ReactNode,
 } from 'react'
 
+import { getMyProfile } from '../lib/api/profiles'
 import { getSupabase, type AuthUserLike } from '../lib/supabase'
 import { isSupabaseConfigured } from '../lib/env'
 
@@ -46,57 +48,84 @@ export interface AuthUserProfile {
 interface AuthState {
   mode: AuthMode
   user: AuthUserLike | null
+  profile: AuthUserProfile | null
   loading: boolean
   error: string | null
-  /** `true` une fois `sendOtp` résolu avec succès. */
+  /** `true` une fois `sendOtp` / `sendEmailOtp` résolu avec succès. */
   otpSent: boolean
 }
 
 interface AuthContextValue extends AuthState {
   sendOtp: (phone: string) => Promise<void>
   verifyOtp: (phone: string, token: string) => Promise<AuthUserLike | null>
+  sendEmailOtp: (email: string) => Promise<void>
+  verifyEmailOtp: (email: string, token: string) => Promise<AuthUserLike | null>
   signOut: () => Promise<void>
   upsertProfile: (payload: AuthUserProfile) => Promise<void>
+  refreshProfile: () => Promise<void>
   resetState: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+function toAuthUser(user: { id: string; phone?: string | null; email?: string | null }): AuthUserLike {
+  return {
+    id: user.id,
+    phone: user.phone ?? null,
+    email: user.email ?? null,
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const mode: AuthMode = isSupabaseConfigured ? 'supabase' : 'mock'
   const [user, setUser] = useState<AuthUserLike | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [profile, setProfile] = useState<AuthUserProfile | null>(null)
+  const [loading, setLoading] = useState(isSupabaseConfigured)
   const [error, setError] = useState<string | null>(null)
   const [otpSent, setOtpSent] = useState(false)
+
+  const hydrateProfile = useCallback(async (userId: string | undefined) => {
+    if (!userId || !isSupabaseConfigured) {
+      setProfile(null)
+      return
+    }
+    try {
+      const next = await getMyProfile(userId)
+      setProfile(next)
+    } catch {
+      setProfile(null)
+    }
+  }, [])
 
   // Hydrate la session existante (rafraîchissement de page).
   useEffect(() => {
     const supabase = getSupabase()
-    if (!supabase) return
+    if (!supabase) {
+      setLoading(false)
+      return
+    }
 
     let mounted = true
-    void supabase.auth.getSession().then(({ data }) => {
+    void supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return
       const session = data.session
       if (session?.user) {
-        setUser({
-          id: session.user.id,
-          phone: session.user.phone ?? null,
-          email: session.user.email ?? null,
-        })
+        const nextUser = toAuthUser(session.user)
+        setUser(nextUser)
+        await hydrateProfile(nextUser.id)
       }
+      if (mounted) setLoading(false)
     })
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return
       if (session?.user) {
-        setUser({
-          id: session.user.id,
-          phone: session.user.phone ?? null,
-          email: session.user.email ?? null,
-        })
+        const nextUser = toAuthUser(session.user)
+        setUser(nextUser)
+        void hydrateProfile(nextUser.id)
       } else {
         setUser(null)
+        setProfile(null)
       }
     })
 
@@ -104,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false
       listener.subscription.unsubscribe()
     }
-  }, [])
+  }, [hydrateProfile])
 
   const sendOtp = useCallback(async (phone: string) => {
     setError(null)
@@ -113,7 +142,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const supabase = getSupabase()
       if (!supabase) {
-        // Mode mock — délai artificiel pour reproduire l'UX réelle.
         await new Promise((r) => setTimeout(r, 700))
         setOtpSent(true)
         return
@@ -122,6 +150,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error: err } = await supabase.auth.signInWithOtp({
         phone: normalized,
         options: { channel: 'sms' },
+      })
+      if (err) throw err
+      setOtpSent(true)
+    } catch (err) {
+      setError(humanError(err))
+      throw err
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const sendEmailOtp = useCallback(async (email: string) => {
+    setError(null)
+    setLoading(true)
+    setOtpSent(false)
+    try {
+      const supabase = getSupabase()
+      if (!supabase) {
+        await new Promise((r) => setTimeout(r, 700))
+        setOtpSent(true)
+        return
+      }
+      const { error: err } = await supabase.auth.signInWithOtp({
+        email: email.trim().toLowerCase(),
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: `${window.location.origin}/inscription`,
+        },
       })
       if (err) throw err
       setOtpSent(true)
@@ -156,14 +212,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           type: 'sms',
         })
         if (err) throw err
-        const verified = data.user
-          ? {
-              id: data.user.id,
-              phone: data.user.phone ?? null,
-              email: data.user.email ?? null,
-            }
-          : null
-        if (verified) setUser(verified)
+        const verified = data.user ? toAuthUser(data.user) : null
+        if (verified) {
+          setUser(verified)
+          await hydrateProfile(verified.id)
+        }
         return verified
       } catch (err) {
         setError(humanError(err))
@@ -172,7 +225,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false)
       }
     },
-    [],
+    [hydrateProfile],
+  )
+
+  const verifyEmailOtp = useCallback(
+    async (email: string, token: string): Promise<AuthUserLike | null> => {
+      setError(null)
+      setLoading(true)
+      try {
+        const supabase = getSupabase()
+        if (!supabase) {
+          await new Promise((r) => setTimeout(r, 400))
+          const synthetic: AuthUserLike = {
+            id: `mock-${Date.now().toString(36)}`,
+            phone: null,
+            email,
+          }
+          setUser(synthetic)
+          return synthetic
+        }
+        const normalizedEmail = email.trim().toLowerCase()
+        const normalizedToken = token.trim()
+        const types = ['email', 'signup', 'magiclink'] as const
+        let data: { user: { id: string; phone?: string | null; email?: string | null } | null } | null =
+          null
+        let lastError: unknown = null
+        for (const type of types) {
+          const result = await supabase.auth.verifyOtp({
+            email: normalizedEmail,
+            token: normalizedToken,
+            type,
+          })
+          if (!result.error) {
+            data = result.data
+            lastError = null
+            break
+          }
+          lastError = result.error
+        }
+        if (lastError) throw lastError
+        if (!data) throw new Error('Vérification OTP impossible.')
+        const verified = data.user ? toAuthUser(data.user) : null
+        if (verified) {
+          setUser(verified)
+          await hydrateProfile(verified.id)
+        }
+        return verified
+      } catch (err) {
+        setError(humanError(err))
+        throw err
+      } finally {
+        setLoading(false)
+      }
+    },
+    [hydrateProfile],
   )
 
   const signOut = useCallback(async () => {
@@ -183,6 +289,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase.auth.signOut()
       }
       setUser(null)
+      setProfile(null)
       setOtpSent(false)
     } finally {
       setLoading(false)
@@ -192,14 +299,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const upsertProfile = useCallback(
     async (payload: AuthUserProfile) => {
       const supabase = getSupabase()
-      if (!supabase || !user) return
+      if (!supabase) return
+      const { data } = await supabase.auth.getUser()
+      const current = data.user
+      if (!current) {
+        throw new Error('Connectez-vous avant d’enregistrer le profil.')
+      }
       const { error: err } = await supabase
         .from('profiles')
         .upsert(
           {
-            id: user.id,
+            id: current.id,
             ...payload,
-            phone: payload.phone ?? user.phone ?? null,
+            phone: payload.phone ?? current.phone ?? null,
           },
           { onConflict: 'id' },
         )
@@ -207,9 +319,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setError(humanError(err))
         throw err
       }
+      setProfile(payload)
     },
-    [user],
+    [],
   )
+
+  const refreshProfile = useCallback(async () => {
+    await hydrateProfile(user?.id)
+  }, [hydrateProfile, user?.id])
 
   const resetState = useCallback(() => {
     setError(null)
@@ -220,16 +337,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       mode,
       user,
+      profile,
       loading,
       error,
       otpSent,
       sendOtp,
       verifyOtp,
+      sendEmailOtp,
+      verifyEmailOtp,
       signOut,
       upsertProfile,
+      refreshProfile,
       resetState,
     }),
-    [mode, user, loading, error, otpSent, sendOtp, verifyOtp, signOut, upsertProfile, resetState],
+    [
+      mode,
+      user,
+      profile,
+      loading,
+      error,
+      otpSent,
+      sendOtp,
+      verifyOtp,
+      sendEmailOtp,
+      verifyEmailOtp,
+      signOut,
+      upsertProfile,
+      refreshProfile,
+      resetState,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
@@ -259,5 +395,8 @@ function normalizePhone(raw: string): string {
 function humanError(err: unknown): string {
   if (err instanceof Error) return err.message
   if (typeof err === 'string') return err
+  if (err && typeof err === 'object' && 'message' in err) {
+    return String((err as { message: unknown }).message)
+  }
   return 'Une erreur inconnue est survenue.'
 }

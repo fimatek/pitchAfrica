@@ -67,6 +67,53 @@ export async function getPitch(id: string): Promise<PitchProject | null> {
   return data ? mapPitchRow(data as PitchRow) : null
 }
 
+/** Pitchs catalogue encore sans porteur (prise en charge). */
+export async function listUnownedPitches(): Promise<PitchProject[]> {
+  const supabase = getSupabase()
+  if (!supabase) return []
+
+  const { data, error } = await supabase
+    .from('pitches')
+    .select('*')
+    .is('owner_id', null)
+    .eq('published', true)
+    .order('views', { ascending: false })
+  if (error) throw error
+  return (data as PitchRow[]).map(mapPitchRow)
+}
+
+/** Un porteur prend en charge un pitch catalogue sans owner. */
+export async function claimUnownedPitch(pitchId: string): Promise<PitchProject> {
+  const supabase = getSupabase()
+  if (!supabase) throw new Error('Prise en charge indisponible en mode maquette.')
+
+  const { data, error } = await supabase.rpc('claim_unowned_pitch', {
+    p_pitch_id: pitchId,
+  })
+  if (error) throw error
+  return mapPitchRow(data as PitchRow)
+}
+
+/** Pourcentages de financement issus de `pitch_details`. */
+export async function listFundedPercentages(
+  pitchIds: string[],
+): Promise<Record<string, number>> {
+  const supabase = getSupabase()
+  if (!supabase || pitchIds.length === 0) return {}
+
+  const { data, error } = await supabase
+    .from('pitch_details')
+    .select('pitch_id, funded_percentage')
+    .in('pitch_id', pitchIds)
+  if (error) throw error
+
+  const map: Record<string, number> = {}
+  for (const row of data ?? []) {
+    map[row.pitch_id as string] = Number(row.funded_percentage)
+  }
+  return map
+}
+
 /** Pitchs appartenant à l'utilisateur connecté (dashboard entrepreneur). */
 export async function listOwnedPitches(ownerId: string): Promise<PitchProject[]> {
   const supabase = getSupabase()
@@ -161,7 +208,19 @@ export async function createPitch(input: CreatePitchInput): Promise<PitchProject
     .select('*')
     .single()
   if (error) throw error
-  return mapPitchRow(data as PitchRow)
+  const pitch = mapPitchRow(data as PitchRow)
+
+  await supabase.from('pitch_details').insert({
+    pitch_id: pitch.id,
+    long_description: input.synopsis,
+    highlights: [input.sector, input.country],
+    tags: [input.sector, input.country],
+    funded_percentage: 0,
+    campaign_window: 'Campagne ouverte',
+    next_live_label: 'À planifier',
+  })
+
+  return pitch
 }
 
 /** Rattache une vidéo Cloudflare Stream à un pitch (après upload). */

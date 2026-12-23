@@ -50,7 +50,7 @@ import {
 } from '../content/paymentFlow'
 import { usePitch } from '../lib/api'
 import { verifyFlutterwavePayment } from '../lib/api/escrow'
-import { isFlutterwaveConfigured } from '../lib/env'
+import { isFlutterwaveConfigured, isSupabaseConfigured } from '../lib/env'
 import {
   buildFlutterwaveConfig,
   generateTxRef,
@@ -74,8 +74,8 @@ export function PaymentEscrowPage() {
   const params = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const projectId = params.id ?? ''
-  const { data: project = null } = usePitch(projectId)
-  const { user } = useAuth()
+  const { data: project = null, isLoading: projectLoading } = usePitch(projectId)
+  const { user, profile } = useAuth()
 
   const proposal = useMemo<DealProposal | null>(() => {
     if (!project) return null
@@ -84,8 +84,10 @@ export function PaymentEscrowPage() {
     return buildDealProposal(project, {
       amountUsd: Number.isFinite(overrideAmount) && overrideAmount > 0 ? overrideAmount : undefined,
       equityPct: Number.isFinite(overrideEquity) && overrideEquity > 0 ? overrideEquity : undefined,
+      investorName: profile?.full_name,
+      investorCountry: profile?.country,
     })
-  }, [project, searchParams])
+  }, [project, searchParams, profile?.full_name, profile?.country])
 
   const [step, setStep] = useState<StepIndex>(0)
   const [currency, setCurrency] = useState<SupportedCurrency>('USD')
@@ -94,11 +96,11 @@ export function PaymentEscrowPage() {
     proposal?.suggestedChannel ?? null,
   )
   const [phoneCountry, setPhoneCountry] = useState<string>('+225')
-  const [phoneNumber, setPhoneNumber] = useState<string>('07 12 34 56')
-  const [cardName, setCardName] = useState<string>('Adèle Kouamé')
-  const [cardNumber, setCardNumber] = useState<string>('4242 4242 4242 4242')
-  const [cardExpiry, setCardExpiry] = useState<string>('09/28')
-  const [cardCvc, setCardCvc] = useState<string>('123')
+  const [phoneNumber, setPhoneNumber] = useState<string>('')
+  const [cardName, setCardName] = useState<string>('')
+  const [cardNumber, setCardNumber] = useState<string>('')
+  const [cardExpiry, setCardExpiry] = useState<string>('')
+  const [cardCvc, setCardCvc] = useState<string>('')
   const [otp, setOtp] = useState<string>('')
   const [signed, setSigned] = useState(false)
   const [reference, setReference] = useState<string | null>(null)
@@ -163,8 +165,38 @@ export function PaymentEscrowPage() {
 
   const handleFlutterwavePayment = useFlutterwave(flutterwaveConfig)
 
+  if (projectLoading) {
+    return (
+      <div className="min-h-screen bg-surface-dim">
+        <PaymentTopBar onClose={() => window.history.back()} />
+        <div className="mx-auto w-full max-w-2xl px-4 py-16">
+          <div className="h-40 animate-pulse rounded-2xl bg-surface-strong" />
+        </div>
+      </div>
+    )
+  }
+
   if (!project || !proposal) {
     return <NotFound projectId={projectId} />
+  }
+
+  if (isSupabaseConfigured && !user) {
+    return (
+      <div className="min-h-screen bg-surface-dim">
+        <PaymentTopBar onClose={() => window.history.back()} />
+        <div className="mx-auto w-full max-w-2xl px-4 py-16 text-center sm:px-6">
+          <h1 className="text-[22px] font-bold text-accent">Connexion requise</h1>
+          <p className="mt-3 text-[14px] text-ink-muted">
+            Connectez-vous pour engager un paiement escrow sur ce deal.
+          </p>
+          <div className="mt-6 flex justify-center gap-3">
+            <PitchLink to="/inscription?role=investisseur" variant="primary">
+              Se connecter
+            </PitchLink>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   function handleFlutterwaveSuccess(response: FlutterwaveResponse) {

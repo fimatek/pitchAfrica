@@ -5,12 +5,15 @@
  * - Droite  : Pitcher (CTA orange), notifications, langue, avatar
  */
 
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { LanguageSwitcher } from '../LanguageSwitcher'
 import { LogoMark } from '../LogoMark'
 import { PitchLink } from '../PitchLink'
 import type { LandingLang } from '../../content/landingCopy'
+import { useAuth } from '../../context/AuthContext'
+import { avatarInitials } from '../../lib/posterGradients'
 
 import { HamburgerIcon, PlusIcon, SearchIcon } from './Icon'
 import { NotificationsBell } from './NotificationsBell'
@@ -34,6 +37,20 @@ export function TopBar({
   onChangeLang,
 }: TopBarProps) {
   const navigate = useNavigate()
+  const { user, profile, signOut } = useAuth()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const initials = avatarInitials(profile?.full_name || user?.phone || user?.email || 'PI') || 'PI'
+  const dashboardPath = profile?.role === 'porteur' ? '/entreprise' : '/investisseur'
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const handler = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [menuOpen])
 
   const handleSubmit = (next: string) => {
     if (onSearchSubmit) {
@@ -89,14 +106,54 @@ export function TopBar({
             <LanguageSwitcher dense onChange={onChangeLang} value={lang} />
           </div>
 
-          <button
-            type="button"
-            aria-label="Mon profil (maquette)"
-            onClick={() => window.alert('Profil utilisateur : à brancher après auth OTP.')}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-[13px] font-bold text-white hover:bg-accent-dark"
-          >
-            PA
-          </button>
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              aria-label={user ? 'Mon profil' : 'Se connecter'}
+              onClick={() => {
+                if (!user) {
+                  navigate('/inscription')
+                  return
+                }
+                setMenuOpen((open) => !open)
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-[13px] font-bold text-white hover:bg-accent-dark"
+            >
+              {user ? initials : 'PI'}
+            </button>
+            {menuOpen && user && (
+              <div className="absolute right-0 top-11 z-50 w-56 overflow-hidden rounded-2xl border border-border bg-white shadow-xl">
+                <div className="border-b border-border px-4 py-3">
+                  <p className="truncate text-[13px] font-semibold text-ink">
+                    {profile?.full_name ?? 'Compte PitchInvest'}
+                  </p>
+                  <p className="truncate text-[12px] text-ink-muted">
+                    {profile?.role === 'porteur' ? 'Porteur de projet' : 'Investisseur'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="block w-full px-4 py-2.5 text-left text-[13px] text-ink hover:bg-surface-dim"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    navigate(dashboardPath)
+                  }}
+                >
+                  Mon espace
+                </button>
+                <button
+                  type="button"
+                  className="block w-full px-4 py-2.5 text-left text-[13px] text-ink hover:bg-surface-dim"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    void signOut().then(() => navigate('/'))
+                  }}
+                >
+                  Se déconnecter
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

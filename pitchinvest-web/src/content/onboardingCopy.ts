@@ -24,6 +24,7 @@ export interface OnboardingCopy {
   context: {
     identity: { title: string; body: string }
     phone: { title: string; body: string }
+    email: { title: string; body: string }
     /** Profil porteur. */
     profilePorteur: { title: string; body: string }
     /** Profil investisseur. */
@@ -60,6 +61,20 @@ export interface OnboardingCopy {
     otpHintEmpty: string
     otpAria: string
     dialAria: string
+    emailTitle: string
+    emailSubtitle: string
+    emailLabel: string
+    emailHint: string
+    emailOtpBlockTitle: string
+    emailOtpBlockBody: string
+    emailOtpHintSent: string
+    channelSms: string
+    channelEmail: string
+    badgeSms: string
+    badgeEmail: string
+    badgeMock: string
+    verifiedTitle: string
+    verifiedBody: string
   }
   porteurProfile: {
     title: string
@@ -112,6 +127,7 @@ export interface OnboardingCopy {
   errors: {
     nameTooShort: string
     phoneTooShort: string
+    emailInvalid: string
     otpMissing: string
     bioPorteurTooShort: string
     sectorsEmpty: string
@@ -150,7 +166,7 @@ const FR: OnboardingCopy = {
   },
   stepper: {
     identity: 'Identité',
-    phone: 'Téléphone',
+    phone: 'Confirmation',
     profile: 'Profil métier',
     preferences: 'Préférences',
     overline: 'Étape {step} sur {total}',
@@ -163,6 +179,10 @@ const FR: OnboardingCopy = {
     phone: {
       title: 'OTP SMS sécurisé',
       body: 'Aucun mot de passe : votre numéro suffit, comme sur MoMo ou M-Pesa.',
+    },
+    email: {
+      title: 'OTP e-mail sécurisé',
+      body: 'Aucun mot de passe : un code reçu dans votre boîte mail suffit pour confirmer le compte.',
     },
     profilePorteur: {
       title: 'Profil porteur de projet',
@@ -193,20 +213,34 @@ const FR: OnboardingCopy = {
   },
   phone: {
     title: 'Confirmez votre numéro',
-    subtitle: 'On vous enverra un code à 6 chiffres par SMS (mock dans la maquette).',
+    subtitle: 'On vous enverra un code par SMS pour valider le compte.',
     phoneLabel: 'Numéro de téléphone',
     phoneHint: 'Mobile money compatible.',
     phonePlaceholder: '07 12 34 56',
     otpBlockTitle: 'Code OTP par SMS',
-    otpBlockBody: 'Twilio / AfricasTalking en production · ici, la valeur est libre.',
+    otpBlockBody: 'Le code arrive par SMS. Saisissez-le ci-dessous pour continuer.',
     sendCode: 'Envoyer le code',
     sending: 'Envoi…',
     resendCode: 'Renvoyer le code',
-    otpLabel: 'Code à 6 chiffres',
+    otpLabel: 'Code de confirmation',
     otpHintSent: 'Code envoyé au {dial} {phone}',
     otpHintEmpty: 'Cliquez sur « Envoyer le code » au-dessus.',
     otpAria: 'Code OTP',
     dialAria: 'Indicatif pays',
+    emailTitle: 'Confirmez votre e-mail',
+    emailSubtitle: 'On vous enverra un code par e-mail pour valider le compte.',
+    emailLabel: 'Adresse e-mail',
+    emailHint: 'Le code arrive dans votre boîte de réception, pas via un lien.',
+    emailOtpBlockTitle: 'Code OTP par e-mail',
+    emailOtpBlockBody: 'Ouvrez le message PitchInvest et recopiez le code. Vérifiez aussi les indésirables.',
+    emailOtpHintSent: 'Code envoyé à {email}',
+    channelSms: 'SMS',
+    channelEmail: 'E-mail',
+    badgeSms: 'Supabase Auth (SMS)',
+    badgeEmail: 'Supabase Auth (e-mail)',
+    badgeMock: 'Mode maquette (mock)',
+    verifiedTitle: 'Compte déjà confirmé',
+    verifiedBody: 'Votre session est active. Vous pouvez continuer l’inscription.',
   },
   porteurProfile: {
     title: 'Votre projet en quelques choix',
@@ -261,7 +295,8 @@ const FR: OnboardingCopy = {
   errors: {
     nameTooShort: 'Renseignez au moins votre prénom (2 caractères).',
     phoneTooShort: 'Numéro de téléphone trop court.',
-    otpMissing: 'Code OTP à 6 chiffres requis (n’importe quelle valeur pour la démo).',
+    emailInvalid: 'Renseignez une adresse e-mail valide.',
+    otpMissing: 'Saisissez le code reçu (6 à 8 chiffres).',
     bioPorteurTooShort: 'Décrivez votre projet en 20 caractères minimum.',
     sectorsEmpty: 'Choisissez au moins un secteur d’intérêt.',
     countriesEmpty: 'Choisissez au moins un pays cible.',
@@ -322,7 +357,7 @@ const EN: OnboardingCopy = {
   },
   stepper: {
     identity: 'Identity',
-    phone: 'Phone',
+    phone: 'Confirmation',
     profile: 'Profile',
     preferences: 'Preferences',
     overline: 'Step {step} of {total}',
@@ -335,6 +370,10 @@ const EN: OnboardingCopy = {
     phone: {
       title: 'Secure SMS OTP',
       body: 'No password — your phone number is enough, just like MoMo or M-Pesa.',
+    },
+    email: {
+      title: 'Secure email OTP',
+      body: 'No password — a code sent to your inbox is enough to confirm the account.',
     },
     profilePorteur: {
       title: 'Founder profile',
@@ -365,20 +404,34 @@ const EN: OnboardingCopy = {
   },
   phone: {
     title: 'Confirm your phone number',
-    subtitle: 'We’ll send a 6-digit code via SMS (mocked in the demo).',
+    subtitle: 'We’ll send a code by SMS to confirm the account.',
     phoneLabel: 'Phone number',
     phoneHint: 'Mobile money compatible.',
     phonePlaceholder: '07 12 34 56',
     otpBlockTitle: 'SMS OTP code',
-    otpBlockBody: 'Powered by Twilio / AfricasTalking in production — any value works here.',
+    otpBlockBody: 'The code arrives by SMS. Enter it below to continue.',
     sendCode: 'Send code',
     sending: 'Sending…',
     resendCode: 'Resend code',
-    otpLabel: '6-digit code',
+    otpLabel: 'Confirmation code',
     otpHintSent: 'Code sent to {dial} {phone}',
     otpHintEmpty: 'Tap “Send code” above first.',
     otpAria: 'OTP code',
     dialAria: 'Dialing code',
+    emailTitle: 'Confirm your email',
+    emailSubtitle: 'We’ll send a code by email to confirm the account.',
+    emailLabel: 'Email address',
+    emailHint: 'The code arrives in your inbox, not as a sign-in link.',
+    emailOtpBlockTitle: 'Email OTP code',
+    emailOtpBlockBody: 'Open the PitchInvest message and copy the code. Check spam if needed.',
+    emailOtpHintSent: 'Code sent to {email}',
+    channelSms: 'SMS',
+    channelEmail: 'Email',
+    badgeSms: 'Supabase Auth (SMS)',
+    badgeEmail: 'Supabase Auth (email)',
+    badgeMock: 'Demo mock mode',
+    verifiedTitle: 'Account already confirmed',
+    verifiedBody: 'Your session is active. You can continue signup.',
   },
   porteurProfile: {
     title: 'Your project in a few choices',
@@ -433,7 +486,8 @@ const EN: OnboardingCopy = {
   errors: {
     nameTooShort: 'Enter at least your first name (2 characters).',
     phoneTooShort: 'Phone number is too short.',
-    otpMissing: '6-digit OTP required (any value works in the demo).',
+    emailInvalid: 'Enter a valid email address.',
+    otpMissing: 'Enter the code you received (6 to 8 digits).',
     bioPorteurTooShort: 'Describe your project in at least 20 characters.',
     sectorsEmpty: 'Pick at least one sector of interest.',
     countriesEmpty: 'Pick at least one target country.',
@@ -473,7 +527,7 @@ const SW: OnboardingCopy = {
   },
   stepper: {
     identity: 'Utambulisho',
-    phone: 'Simu',
+    phone: 'Uthibitisho',
     profile: 'Wasifu',
     preferences: 'Mapendeleo',
     overline: 'Hatua {step} kati ya {total}',
@@ -486,6 +540,10 @@ const SW: OnboardingCopy = {
     phone: {
       title: 'OTP salama kupitia SMS',
       body: 'Bila nenosiri — namba yako ya simu inatosha, kama kwenye MoMo au M-Pesa.',
+    },
+    email: {
+      title: 'OTP salama kupitia barua pepe',
+      body: 'Bila nenosiri — msimbo unaotumwa kwenye kikasha chako unatosha kuthibitisha akaunti.',
     },
     profilePorteur: {
       title: 'Wasifu wa mwasisi',
@@ -519,21 +577,34 @@ const SW: OnboardingCopy = {
   },
   phone: {
     title: 'Thibitisha namba yako',
-    subtitle: 'Tutakutumia msimbo wa tarakimu 6 kupitia SMS (uigaji wa onyesho).',
+    subtitle: 'Tutakutumia msimbo kupitia SMS ili kuthibitisha akaunti.',
     phoneLabel: 'Namba ya simu',
     phoneHint: 'Inafaa kwa mobile money.',
     phonePlaceholder: '07 12 34 56',
     otpBlockTitle: 'Msimbo wa OTP kwa SMS',
-    otpBlockBody:
-      'Twilio / AfricasTalking katika uzalishaji · hapa, thamani yoyote inafanya kazi.',
+    otpBlockBody: 'Msimbo unafika kwa SMS. Uandike hapa chini ili kuendelea.',
     sendCode: 'Tuma msimbo',
     sending: 'Inatuma…',
     resendCode: 'Tuma tena',
-    otpLabel: 'Msimbo wa tarakimu 6',
+    otpLabel: 'Msimbo wa uthibitisho',
     otpHintSent: 'Msimbo umetumwa kwa {dial} {phone}',
     otpHintEmpty: 'Bofya “Tuma msimbo” hapo juu kwanza.',
     otpAria: 'Msimbo wa OTP',
     dialAria: 'Msimbo wa nchi',
+    emailTitle: 'Thibitisha barua pepe yako',
+    emailSubtitle: 'Tutakutumia msimbo kupitia barua pepe ili kuthibitisha akaunti.',
+    emailLabel: 'Anwani ya barua pepe',
+    emailHint: 'Msimbo unafika kwenye kikasha, si kiungo cha kuingia.',
+    emailOtpBlockTitle: 'Msimbo wa OTP kwa barua pepe',
+    emailOtpBlockBody: 'Fungua ujumbe wa PitchInvest na unakili msimbo. Angalia pia spam.',
+    emailOtpHintSent: 'Msimbo umetumwa kwa {email}',
+    channelSms: 'SMS',
+    channelEmail: 'Barua pepe',
+    badgeSms: 'Supabase Auth (SMS)',
+    badgeEmail: 'Supabase Auth (barua pepe)',
+    badgeMock: 'Hali ya majaribio',
+    verifiedTitle: 'Akaunti tayari imethibitishwa',
+    verifiedBody: 'Kipindi chako kiko hai. Unaweza kuendelea na usajili.',
   },
   porteurProfile: {
     title: 'Mradi wako kwa machaguo machache',
@@ -591,7 +662,8 @@ const SW: OnboardingCopy = {
   errors: {
     nameTooShort: 'Andika angalau jina lako la kwanza (herufi 2).',
     phoneTooShort: 'Namba ya simu ni fupi mno.',
-    otpMissing: 'Msimbo wa OTP wa tarakimu 6 unahitajika (thamani yoyote katika onyesho).',
+    emailInvalid: 'Weka anwani sahihi ya barua pepe.',
+    otpMissing: 'Weka msimbo uliopokea (tarakimu 6 hadi 8).',
     bioPorteurTooShort: 'Eleza mradi wako kwa angalau herufi 20.',
     sectorsEmpty: 'Chagua angalau sekta moja.',
     countriesEmpty: 'Chagua angalau nchi moja lengwa.',
@@ -631,7 +703,7 @@ const HA: OnboardingCopy = {
   },
   stepper: {
     identity: 'Bayani',
-    phone: 'Waya',
+    phone: 'Tabbatarwa',
     profile: 'Bayanin sana’a',
     preferences: 'Zaɓuɓɓuka',
     overline: 'Mataki {step} cikin {total}',
@@ -644,6 +716,10 @@ const HA: OnboardingCopy = {
     phone: {
       title: 'OTP mai aminci ta SMS',
       body: 'Babu kalmar sirri — lambar wayarka ce kawai, kamar MoMo ko M-Pesa.',
+    },
+    email: {
+      title: 'OTP mai aminci ta imel',
+      body: 'Babu kalmar sirri — lambar da aka aika zuwa akwatin imel ɗinka ta isa ta tabbatar da asusu.',
     },
     profilePorteur: {
       title: 'Bayanin mai aikin',
@@ -674,21 +750,34 @@ const HA: OnboardingCopy = {
   },
   phone: {
     title: 'Tabbatar da lambar wayarka',
-    subtitle: 'Za mu aiko da lamba mai lambobi 6 ta SMS (gwaji ne kawai).',
+    subtitle: 'Za mu aiko da lamba ta SMS don tabbatar da asusu.',
     phoneLabel: 'Lambar waya',
     phoneHint: 'Tana aiki da mobile money.',
     phonePlaceholder: '07 12 34 56',
     otpBlockTitle: 'Lamba ta OTP ta SMS',
-    otpBlockBody:
-      'Twilio / AfricasTalking a samarwa · a nan, kowane ƙima yana aiki.',
+    otpBlockBody: 'Lambar tana zuwa ta SMS. Shigar da ita a ƙasa don ci gaba.',
     sendCode: 'Aika lamba',
     sending: 'Ana aikawa…',
     resendCode: 'Sake aika lamba',
-    otpLabel: 'Lamba ta lambobi 6',
+    otpLabel: 'Lambar tabbatarwa',
     otpHintSent: 'An aika lamba zuwa {dial} {phone}',
     otpHintEmpty: 'Latsa “Aika lamba” na sama da farko.',
     otpAria: 'Lamba ta OTP',
     dialAria: 'Lambar ƙasa',
+    emailTitle: 'Tabbatar da imel ɗinka',
+    emailSubtitle: 'Za mu aiko da lamba ta imel don tabbatar da asusu.',
+    emailLabel: 'Adireshin imel',
+    emailHint: 'Lambar tana zuwa cikin akwatin imel, ba hanyar shiga ba.',
+    emailOtpBlockTitle: 'Lamba ta OTP ta imel',
+    emailOtpBlockBody: 'Buɗe saƙon PitchInvest ka kwafi lambar. Duba spam idan ya kamata.',
+    emailOtpHintSent: 'An aika lamba zuwa {email}',
+    channelSms: 'SMS',
+    channelEmail: 'Imel',
+    badgeSms: 'Supabase Auth (SMS)',
+    badgeEmail: 'Supabase Auth (imel)',
+    badgeMock: 'Yanayin gwaji',
+    verifiedTitle: 'An riga an tabbatar da asusu',
+    verifiedBody: 'Zaman ka yana aiki. Za ka iya ci gaba da rajista.',
   },
   porteurProfile: {
     title: 'Aikinka cikin zaɓuɓɓuka kaɗan',
@@ -746,7 +835,8 @@ const HA: OnboardingCopy = {
   errors: {
     nameTooShort: 'Rubuta aƙalla sunan farko (haruffa 2).',
     phoneTooShort: 'Lambar wayarka tana ƙasa da yadda ake buƙata.',
-    otpMissing: 'Ana buƙatar OTP mai lambobi 6 (kowane ƙima yana aiki a gwaji).',
+    emailInvalid: 'Shigar da adireshin imel mai inganci.',
+    otpMissing: 'Shigar da lambar da ka karɓa (lambobi 6 zuwa 8).',
     bioPorteurTooShort: 'Bayyana aikinka da aƙalla haruffa 20.',
     sectorsEmpty: 'Zaɓi aƙalla bangare ɗaya.',
     countriesEmpty: 'Zaɓi aƙalla ƙasa ɗaya ta burin.',
@@ -786,7 +876,7 @@ const PT: OnboardingCopy = {
   },
   stepper: {
     identity: 'Identidade',
-    phone: 'Telefone',
+    phone: 'Confirmação',
     profile: 'Perfil',
     preferences: 'Preferências',
     overline: 'Etapa {step} de {total}',
@@ -799,6 +889,10 @@ const PT: OnboardingCopy = {
     phone: {
       title: 'OTP por SMS seguro',
       body: 'Sem senha — o seu número basta, como no MoMo ou M-Pesa.',
+    },
+    email: {
+      title: 'OTP por e-mail seguro',
+      body: 'Sem senha — um código enviado para a sua caixa de entrada basta para confirmar a conta.',
     },
     profilePorteur: {
       title: 'Perfil de fundador(a)',
@@ -833,22 +927,34 @@ const PT: OnboardingCopy = {
   },
   phone: {
     title: 'Confirme o seu número',
-    subtitle:
-      'Vamos enviar um código de 6 dígitos por SMS (simulado na demo).',
+    subtitle: 'Vamos enviar um código por SMS para confirmar a conta.',
     phoneLabel: 'Número de telefone',
     phoneHint: 'Compatível com mobile money.',
     phonePlaceholder: '07 12 34 56',
     otpBlockTitle: 'Código OTP por SMS',
-    otpBlockBody:
-      'Twilio / AfricasTalking em produção · aqui, qualquer valor funciona.',
+    otpBlockBody: 'O código chega por SMS. Introduza-o abaixo para continuar.',
     sendCode: 'Enviar código',
     sending: 'Enviando…',
     resendCode: 'Reenviar código',
-    otpLabel: 'Código de 6 dígitos',
+    otpLabel: 'Código de confirmação',
     otpHintSent: 'Código enviado para {dial} {phone}',
     otpHintEmpty: 'Clique em “Enviar código” acima primeiro.',
     otpAria: 'Código OTP',
     dialAria: 'Código do país',
+    emailTitle: 'Confirme o seu e-mail',
+    emailSubtitle: 'Vamos enviar um código por e-mail para confirmar a conta.',
+    emailLabel: 'Endereço de e-mail',
+    emailHint: 'O código chega à caixa de entrada, não como ligação de acesso.',
+    emailOtpBlockTitle: 'Código OTP por e-mail',
+    emailOtpBlockBody: 'Abra a mensagem PitchInvest e copie o código. Verifique também o spam.',
+    emailOtpHintSent: 'Código enviado para {email}',
+    channelSms: 'SMS',
+    channelEmail: 'E-mail',
+    badgeSms: 'Supabase Auth (SMS)',
+    badgeEmail: 'Supabase Auth (e-mail)',
+    badgeMock: 'Modo de demonstração',
+    verifiedTitle: 'Conta já confirmada',
+    verifiedBody: 'A sua sessão está ativa. Pode continuar o registo.',
   },
   porteurProfile: {
     title: 'O seu projeto em poucas escolhas',
@@ -909,8 +1015,8 @@ const PT: OnboardingCopy = {
   errors: {
     nameTooShort: 'Indique pelo menos o seu primeiro nome (2 caracteres).',
     phoneTooShort: 'Número de telefone muito curto.',
-    otpMissing:
-      'Código OTP de 6 dígitos obrigatório (qualquer valor funciona na demo).',
+    emailInvalid: 'Indique um endereço de e-mail válido.',
+    otpMissing: 'Introduza o código recebido (6 a 8 dígitos).',
     bioPorteurTooShort: 'Descreva o seu projeto em pelo menos 20 caracteres.',
     sectorsEmpty: 'Escolha pelo menos um setor de interesse.',
     countriesEmpty: 'Escolha pelo menos um país alvo.',

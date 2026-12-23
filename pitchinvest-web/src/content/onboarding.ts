@@ -144,7 +144,9 @@ export interface OnboardingForm {
   // Tel + OTP
   dialCode: string
   phone: string
+  email: string
   otp: string
+  authChannel: 'phone' | 'email'
   // Porteur
   sector: string
   amountBucket: AmountBucketPorteur['id']
@@ -170,7 +172,9 @@ export const EMPTY_FORM: OnboardingForm = {
   countryFlag: '🇸🇳',
   dialCode: '+221',
   phone: '',
+  email: '',
   otp: '',
+  authChannel: 'phone',
   sector: 'Agri-food',
   amountBucket: 'medium',
   campaignWeeks: 6,
@@ -195,8 +199,13 @@ export function validateStep(step: number, form: OnboardingForm): boolean {
     return form.fullName.trim().length >= 2 && form.country.length > 0
   }
   if (step === 1) {
+    const otpLen = form.otp.replace(/\D/g, '').length
+    const otpOk = otpLen >= 6 && otpLen <= 8
+    if (form.authChannel === 'email') {
+      return form.email.includes('@') && otpOk
+    }
     const digits = form.phone.replace(/\D/g, '')
-    return digits.length >= 6 && form.otp.replace(/\D/g, '').length === 6
+    return digits.length >= 6 && otpOk
   }
   if (step === 2) {
     if (form.role === 'porteur') {
@@ -218,6 +227,7 @@ export function validateStep(step: number, form: OnboardingForm): boolean {
 export type ErrorKey =
   | 'nameTooShort'
   | 'phoneTooShort'
+  | 'emailInvalid'
   | 'otpMissing'
   | 'bioPorteurTooShort'
   | 'sectorsEmpty'
@@ -229,9 +239,16 @@ export type ErrorKey =
 export function stepErrorKey(step: number, form: OnboardingForm): ErrorKey | null {
   if (step === 0 && form.fullName.trim().length < 2) return 'nameTooShort'
   if (step === 1) {
+    if (form.authChannel === 'email') {
+      if (!form.email.includes('@')) return 'emailInvalid'
+      const emailOtpLen = form.otp.replace(/\D/g, '').length
+      if (emailOtpLen < 6 || emailOtpLen > 8) return 'otpMissing'
+      return null
+    }
     const digits = form.phone.replace(/\D/g, '')
     if (digits.length < 6) return 'phoneTooShort'
-    if (form.otp.replace(/\D/g, '').length !== 6) return 'otpMissing'
+    const phoneOtpLen = form.otp.replace(/\D/g, '').length
+    if (phoneOtpLen < 6 || phoneOtpLen > 8) return 'otpMissing'
   }
   if (step === 2) {
     if (form.role === 'porteur' && form.bioPorteur.trim().length < 20) {

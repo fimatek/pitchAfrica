@@ -58,12 +58,15 @@ import {
   toggleLiveRecording,
   type LiveSessionRecord,
 } from '../lib/api/live'
+import { claimUnownedPitch } from '../lib/api/pitches'
 import { isLivekitConfigured, isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
 
-/** Live réel actif seulement si Supabase ET LiveKit sont configurés. */
-const IS_REAL_LIVE = isSupabaseConfigured && isLivekitConfigured
+/** Données live (chat, offres, sessions) dès que Supabase est configuré. */
+const IS_REAL_DATA = isSupabaseConfigured
+/** Vidéo WebRTC seulement si LiveKit est aussi configuré. */
+const IS_REAL_VIDEO = isSupabaseConfigured && isLivekitConfigured
 
 /* ──────────────────────────────────────────────────────────────────────────── *
  *  Helpers de présentation
@@ -110,7 +113,7 @@ export function LivePitchPage() {
   const params = useParams<{ id: string }>()
   const projectId = params.id ?? ''
 
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const { data: project = null, isLoading: projectLoading } = usePitch(projectId)
   const session = useMemo(() => getLiveSession(projectId), [projectId])
   const detail = useMemo(() => (project ? getProjectDetail(project) : null), [project])
@@ -137,7 +140,7 @@ export function LivePitchPage() {
   }
 
   useEffect(() => {
-    if (!IS_REAL_LIVE || !projectId) return
+    if (!IS_REAL_DATA || !projectId) return
     let cancelled = false
     void getLiveSessionForPitch(projectId).then(async (existing) => {
       if (cancelled) return
@@ -146,8 +149,11 @@ export function LivePitchPage() {
         return
       }
       // Le porteur crée la session à la volée s'il n'y en a pas.
-      if (isOwner && project) {
+      if (project && user && (isOwner || (!project.ownerId && profile?.role === 'porteur'))) {
         try {
+          if (!project.ownerId) {
+            await claimUnownedPitch(project.id)
+          }
           const created = await createLiveSession(projectId, `Live Session · ${project.title}`)
           if (!cancelled) setLiveSession(created)
         } catch {
@@ -158,7 +164,7 @@ export function LivePitchPage() {
     return () => {
       cancelled = true
     }
-  }, [projectId, isOwner, project])
+  }, [projectId, isOwner, project, user, profile?.role])
 
   /* ──── Timer / phases ──── */
   const [phaseIdx, setPhaseIdx] = useState(0)
@@ -191,14 +197,14 @@ export function LivePitchPage() {
 
   /* ──── Chat ──── */
   const [chat, setChat] = useState<LiveChatMessage[]>(() =>
-    IS_REAL_LIVE ? [] : LIVE_CHAT_SEED,
+    IS_REAL_DATA ? [] : LIVE_CHAT_SEED,
   )
   const [draft, setDraft] = useState('')
   const ambientIdx = useRef(0)
 
   // Mode réel : historique + abonnement Realtime au chat de la session.
   useEffect(() => {
-    if (!IS_REAL_LIVE || !liveSession) return
+    if (!IS_REAL_DATA || !liveSession) return
     let cancelled = false
     void listChatMessages(liveSession.id).then((history) => {
       if (!cancelled) setChat(history)
@@ -216,7 +222,7 @@ export function LivePitchPage() {
 
   // Mode maquette : ambiance live, un message public toutes les ~7 secondes.
   useEffect(() => {
-    if (IS_REAL_LIVE || isPaused || sessionEnded) return
+    if (IS_REAL_DATA || isPaused || sessionEnded) return
     const id = setInterval(() => {
       setChat((prev) => {
         const pool = LIVE_CHAT_AMBIENT_POOL
@@ -239,12 +245,12 @@ export function LivePitchPage() {
     const trimmed = draft.trim()
     if (!trimmed) return
 
-    if (IS_REAL_LIVE && liveSession && user) {
+    if (IS_REAL_DATA && liveSession && user) {
       // Persisté + rediffusé à tous via Realtime (le message reviendra par l'abonnement).
       void sendChatMessage({
         sessionId: liveSession.id,
         authorId: user.id,
-        authorName: user.phone ?? 'Participant',
+        authorName: profile?.full_name ?? user.phone ?? user.email ?? 'Participant',
         text: trimmed,
       })
       setDraft('')
@@ -265,17 +271,17 @@ export function LivePitchPage() {
   }
 
   /* ──── Offres live ──── */
-  const { data: remoteOffers = [] } = usePitchOffers(IS_REAL_LIVE ? projectId : '')
+  const { data: remoteOffers = [] } = usePitchOffers(IS_REAL_DATA ? projectId : '')
   const createOfferMutation = useCreateOffer()
   const respondMutation = useRespondToOffer(projectId)
 
   const [offers, setOffers] = useState<LiveOffer[]>(() =>
-    IS_REAL_LIVE ? [] : session.seedOffers,
+    IS_REAL_DATA ? [] : session.seedOffers,
   )
 
   // Mode réel : projection des offres Supabase vers le format d'affichage live.
   useEffect(() => {
-    if (!IS_REAL_LIVE) return
+    if (!IS_REAL_DATA) return
     setOffers(
       remoteOffers.map((offer) => ({
         id: offer.id,
@@ -298,7 +304,7 @@ export function LivePitchPage() {
 
   const updateOffer = (id: string, status: LiveOfferStatus) => {
     setOffers((prev) => prev.map((offer) => (offer.id === id ? { ...offer, status } : offer)))
-    if (IS_REAL_LIVE) {
+    if (IS_REAL_DATA) {
       respondMutation.mutate({ offerId: id, status })
     }
   }
@@ -316,7 +322,7 @@ export function LivePitchPage() {
     createOfferMutation.mutate({
       pitchId: project.id,
       investorId: user.id,
-      investorName: user.phone ?? 'Investisseur PitchInvest',
+      investorName: profile?.full_name ?? user.phone ?? 'Investisseur PitchInvest',
       amountLabel: `${amountNumber.toLocaleString('fr-FR')} USD`,
       amountUsdEquivalent: amountNumber,
       equityRequestedPct: equityNumber,
@@ -369,16 +375,30 @@ export function LivePitchPage() {
           phaseLabel={currentPhase.label}
           secondsLeft={secondsLeft}
           sessionEnded={sessionEnded}
-          viewers={IS_REAL_LIVE ? liveParticipants : viewers}
+          viewers={IS_REAL_DATA ? liveParticipants : viewers}
           onClose={() => navigate(`/projet/${project.id}`)}
         />
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr),360px]">
           {/* ====== Colonne principale ====== */}
           <div className="space-y-5">
-            {IS_REAL_LIVE ? (
+            {IS_REAL_VIDEO ? (
               /* Scène WebRTC réelle : porteur + jury + partage d'écran (LiveKit) */
-              liveSession ? (
+              !user ? (
+                <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-border bg-black text-center text-[14px] text-white/85">
+                  <div>
+                    <p className="font-semibold">Connectez-vous pour rejoindre le live</p>
+                    <p className="mt-1 text-white/60">
+                      La salle WebRTC est réservée aux comptes PitchInvest.
+                    </p>
+                    <div className="mt-4">
+                      <PitchLink to="/inscription" variant="primary">
+                        Se connecter
+                      </PitchLink>
+                    </div>
+                  </div>
+                </div>
+              ) : liveSession ? (
                 <div className="space-y-3">
                   <LiveKitStage
                     sessionId={liveSession.id}
@@ -472,11 +492,11 @@ export function LivePitchPage() {
             <LiveOffersPanel
               offers={offers}
               investorById={investorById}
-              role={IS_REAL_LIVE ? (isOwner ? 'porter' : 'spectator') : role}
+              role={IS_REAL_DATA ? (isOwner ? 'porter' : 'spectator') : role}
               onRoleSwitch={(next) => setRole(next)}
               onAction={(offerId, next) => updateOffer(offerId, next)}
               onAnnounce={() => {
-                if (IS_REAL_LIVE) {
+                if (IS_REAL_DATA) {
                   announceRealOffer()
                   return
                 }
@@ -507,7 +527,7 @@ export function LivePitchPage() {
             draft={draft}
             onChangeDraft={setDraft}
             onSubmit={sendChat}
-            viewers={IS_REAL_LIVE ? liveParticipants : viewers}
+            viewers={IS_REAL_DATA ? liveParticipants : viewers}
             paused={isPaused}
           />
         </div>

@@ -95,18 +95,19 @@ export function PitchVideoPreview({ project, onClose }: PitchVideoPreviewProps) 
   }
 
   const handleShare = async () => {
-    const text = `${project.title} · ${project.country} · PitchInvest (maquette)`
+    const url = `${window.location.origin}/projet/${project.id}`
+    const text = `${project.title} · ${project.country} · PitchInvest`
     try {
       if (navigator.share) {
-        await navigator.share({ title: project.title, text })
+        await navigator.share({ title: project.title, text, url })
         return
       }
     } catch {
       /* ignore cancellations */
     }
     try {
-      await navigator.clipboard.writeText(text)
-      window.alert('Lien fictif copié dans le presse-papier (maquette).')
+      await navigator.clipboard.writeText(url)
+      window.alert('Lien du pitch copié dans le presse-papier.')
     } catch {
       window.prompt('Copie manuelle :', text)
     }

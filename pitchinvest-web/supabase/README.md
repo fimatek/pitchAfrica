@@ -28,6 +28,20 @@ supabase functions deploy send-sms verify-flutterwave flutterwave-webhook liveki
 supabase secrets set FLW_SECRET_KEY=... FLW_SECRET_HASH=... LIVEKIT_URL=... LIVEKIT_API_KEY=... LIVEKIT_API_SECRET=... CF_ACCOUNT_ID=... CF_STREAM_TOKEN=... CF_WEBHOOK_SECRET=... AT_API_KEY=... AT_USERNAME=...
 ```
 
+## E-mail OTP (Auth)
+
+`signInWithOtp({ email })` envoie par défaut un **lien magique**, pas un code.
+Pour l’étape 2 de l’inscription, les modèles **Magic Link** et **Confirm signup**
+doivent contenir `{{ .Token }}` (voir `supabase/templates/`).
+
+Dans le dashboard : **Authentication → Email Templates**. Ajouter aussi
+`http://localhost:5173/**` et l’URL Vercel réelle dans **URL Configuration**.
+Le Site URL actuel `https://pitch-invest-fimatek-dev.vercel.app/` renvoie 404 :
+un clic sur le lien de confirmation affiche alors une page 404.
+
+Ne pas lancer `supabase config push` depuis ce dépôt : le `site_url` local
+écraserait la production avec `http://localhost:5173`.
+
 ## Hook SMS (Auth)
 
 Dans le dashboard Supabase : **Authentication → Hooks → Send SMS hook** →

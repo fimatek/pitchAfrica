@@ -17,10 +17,11 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { PitchButton } from '../components/PitchButton'
 import { PitchLink } from '../components/PitchLink'
+import { RequireAuth } from '../components/RequireAuth'
 import { PitchUploadModal } from '../components/entrepreneur/PitchUploadModal'
 import { AppShell } from '../components/yt/AppShell'
 import {
@@ -53,7 +54,16 @@ import {
   type OfferStatus,
 } from '../content/projectDetails'
 import { useAuth } from '../context/AuthContext'
-import { useOwnedPitches, useOwnerOffers, useRespondToOffer } from '../lib/api'
+import {
+  useClaimPitch,
+  useFundedPercentages,
+  useOwnedPitches,
+  useOwnerOffers,
+  useRespondToOffer,
+  useUnownedPitches,
+} from '../lib/api'
+import { createLiveSession, listLiveSessionsForPitches } from '../lib/api/live'
+import { countryFlag } from '../lib/countryFlags'
 import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
@@ -81,25 +91,96 @@ const PROJECT_STATUS_TONE: Record<string, string> = {
 
 export function EntrepreneurDashboardPage() {
   const [lang, setLang] = useState<LandingLang>('fr')
+  const navigate = useNavigate()
   const dashboard = ENTREPRENEUR_DASHBOARD
-  const { profile, engagementSeries, upcomingLives, emptyOffersCheer } = dashboard
+  const { emptyOffersCheer } = dashboard
 
-  const { user } = useAuth()
+  const { user, profile: authProfile } = useAuth()
   const { data: remotePitches = [] } = useOwnedPitches(user?.id)
   const { data: remoteOffers = [] } = useOwnerOffers(user?.id)
+  const { data: unownedPitches = [] } = useUnownedPitches(
+    isSupabaseConfigured && authProfile?.role === 'porteur',
+  )
+  const ownedIds = remotePitches.map((pitch) => pitch.id)
+  const { data: fundedMap = {} } = useFundedPercentages(ownedIds)
+  const claimMutation = useClaimPitch(user?.id)
   const respondMutation = useRespondToOffer('owner-dashboard')
+  const [remoteLives, setRemoteLives] = useState<UpcomingLive[]>([])
+
+  const profile = useMemo<EntrepreneurProfile>(() => {
+    if (!isSupabaseConfigured || !authProfile) return dashboard.profile
+    return {
+      name: authProfile.full_name,
+      role: authProfile.sectors?.[0]
+        ? `Porteur · ${authProfile.sectors[0]}`
+        : 'Porteur de projet',
+      country: authProfile.country ?? 'Afrique',
+      countryFlag: countryFlag(authProfile.country),
+      joinedLabel: 'Compte PitchInvest actif',
+      bio: authProfile.bio ?? '',
+      credibilityScore: Math.min(100, 40 + remotePitches.length * 15),
+      initials: avatarInitials(authProfile.full_name) || 'PI',
+      badges: dashboard.profile.badges.map((badge) => ({
+        ...badge,
+        earned:
+          badge.id === 'identity'
+            ? Boolean(authProfile.accept_tos)
+            : badge.id === 'pitched'
+              ? remotePitches.length > 0
+              : badge.id === 'deal'
+                ? remoteOffers.some((offer) => offer.status === 'accepted')
+                : false,
+      })),
+    }
+  }, [authProfile, dashboard.profile, remoteOffers, remotePitches.length])
+
+  const engagementSeries = useMemo<EngagementPoint[]>(() => {
+    if (!isSupabaseConfigured) return dashboard.engagementSeries
+    const views = remotePitches.reduce((acc, pitch) => acc + pitch.views, 0)
+    return dashboard.engagementSeries.map((point, index) => ({
+      ...point,
+      views: index === dashboard.engagementSeries.length - 1 ? views : 0,
+      offers: index === dashboard.engagementSeries.length - 1 ? remoteOffers.length : 0,
+    }))
+  }, [dashboard.engagementSeries, remoteOffers.length, remotePitches])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || ownedIds.length === 0) {
+      setRemoteLives([])
+      return
+    }
+    let cancelled = false
+    void listLiveSessionsForPitches(ownedIds).then((sessions) => {
+      if (cancelled) return
+      setRemoteLives(
+        sessions.map((session) => ({
+          id: session.id,
+          projectId: session.pitchId,
+          whenLabel: session.status === 'live' ? 'En direct' : 'Programmée',
+          isInvitationOnly: session.isInvitationOnly,
+          jurySignedUp: 0,
+          jurySpotsTotal: 5,
+        })),
+      )
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [ownedIds.join('|')])
+
+  const upcomingLives = isSupabaseConfigured ? remoteLives : dashboard.upcomingLives
 
   // Mode réel : pitchs + offres depuis Supabase. Mode maquette : persona Aminata.
   const ownedPitches = useMemo<OwnedPitchSummary[]>(() => {
     if (isSupabaseConfigured) {
       return remotePitches.map((project) => ({
         project,
-        fundedPercentage: getProjectDetail(project).fundedPercentage,
+        fundedPercentage: fundedMap[project.id] ?? getProjectDetail(project).fundedPercentage,
         offers: [],
       }))
     }
     return getOwnedPitches(dashboard.pitchIds)
-  }, [dashboard.pitchIds, remotePitches])
+  }, [dashboard.pitchIds, fundedMap, remotePitches])
 
   const initialOffers = useMemo<OwnerOffer[]>(() => {
     if (isSupabaseConfigured) {
@@ -165,13 +246,30 @@ export function EntrepreneurDashboardPage() {
     )
   }
 
-  function handleNewLive() {
-    window.alert(
-      'Maquette : modale de programmation live (date, public/invité, max 5 jurés).',
-    )
+  async function handleNewLive() {
+    if (!isSupabaseConfigured) {
+      window.alert(
+        'Maquette : modale de programmation live (date, public/invité, max 5 jurés).',
+      )
+      return
+    }
+    const pitch = remotePitches[0]
+    if (!pitch) {
+      window.alert('Publiez ou prenez en charge un pitch avant de lancer un live.')
+      return
+    }
+    try {
+      await createLiveSession(pitch.id, `Live Session · ${pitch.title}`)
+      navigate(`/live/${pitch.id}`)
+    } catch (error) {
+      window.alert(
+        `Live impossible : ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
 
   return (
+    <RequireAuth lang={lang} onChangeLang={setLang} roleHint="porteur">
     <AppShell lang={lang} onChangeLang={setLang}>
       <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <WelcomeHero
@@ -197,6 +295,36 @@ export function EntrepreneurDashboardPage() {
               offers={offers}
               onNewPitch={handleNewPitch}
             />
+            {isSupabaseConfigured && unownedPitches.length > 0 && (
+              <section className="rounded-2xl border border-border bg-white p-5">
+                <h2 className="text-[18px] font-semibold text-ink">Catalogue à prendre en charge</h2>
+                <p className="mt-1 text-[13px] text-ink-muted">
+                  Ces pitchs de démonstration n’ont pas encore de porteur. Prenez-en un pour gérer les offres et le live.
+                </p>
+                <ul className="mt-4 space-y-2">
+                  {unownedPitches.slice(0, 6).map((pitch) => (
+                    <li
+                      key={pitch.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-dim px-3 py-2"
+                    >
+                      <div>
+                        <p className="text-[13px] font-semibold text-ink">{pitch.title}</p>
+                        <p className="text-[12px] text-ink-muted">
+                          {pitch.sector} · {pitch.country}
+                        </p>
+                      </div>
+                      <PitchButton
+                        variant="subtle"
+                        className="text-[12px]"
+                        onClick={() => claimMutation.mutate(pitch.id)}
+                      >
+                        Prendre en charge
+                      </PitchButton>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <EngagementCard series={engagementSeries} />
             <OffersSection
               offers={filteredOffers}
@@ -219,6 +347,7 @@ export function EntrepreneurDashboardPage() {
 
       <PitchUploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </AppShell>
+    </RequireAuth>
   )
 }
 
@@ -388,6 +517,11 @@ function MyPitchesSection({
         </PitchButton>
       </header>
 
+      {pitches.length === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-border bg-surface-dim p-6 text-center text-[13px] text-ink-muted">
+          Aucun pitch publié pour l’instant. Publiez une vidéo ou prenez en charge un projet du catalogue.
+        </p>
+      ) : (
       <ul className="mt-4 grid gap-3">
         {pitches.map((summary) => {
           const pitchOffers = offers.filter((o) => o.project.id === summary.project.id)
@@ -402,6 +536,7 @@ function MyPitchesSection({
           )
         })}
       </ul>
+      )}
     </section>
   )
 }

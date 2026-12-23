@@ -40,6 +40,22 @@ function mapSessionRow(row: LiveSessionRow): LiveSessionRecord {
   }
 }
 
+/** Sessions live d'une liste de pitchs (dashboard porteur / invitations). */
+export async function listLiveSessionsForPitches(
+  pitchIds: string[],
+): Promise<LiveSessionRecord[]> {
+  const supabase = getSupabase()
+  if (!supabase || pitchIds.length === 0) return []
+
+  const { data, error } = await supabase
+    .from('live_sessions')
+    .select('*')
+    .in('pitch_id', pitchIds)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return (data as LiveSessionRow[]).map(mapSessionRow)
+}
+
 /** Session la plus récente d'un pitch (créée à la volée si porteur). */
 export async function getLiveSessionForPitch(
   pitchId: string,

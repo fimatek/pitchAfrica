@@ -42,8 +42,11 @@ import {
   usePitchOffers,
   usePitches,
   useRespondToOffer,
+  useToggleWatchlist,
+  useWatchlist,
   type PitchProject,
 } from '../lib/api'
+import { incrementPitchViews } from '../lib/api/pitches'
 import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
@@ -88,7 +91,9 @@ export function ProjectDetailPage() {
   const [offerTab, setOfferTab] = useState<(typeof STATUS_TABS)[number]['id']>('all')
   const [draft, setDraft] = useState<OfferDraft>(EMPTY_DRAFT)
 
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
+  const { data: watchlist = [] } = useWatchlist(user?.id)
+  const toggleWatchlistMutation = useToggleWatchlist(user?.id)
   const { data: allPitches = [] } = usePitches()
   const { data: project = null, isLoading: projectLoading } = usePitch(projectId)
   const { data: detail = null } = usePitchDetail(project)
@@ -116,6 +121,11 @@ export function ProjectDetailPage() {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }, [location.hash, location.pathname])
+
+  useEffect(() => {
+    if (!projectId || !isSupabaseConfigured) return
+    void incrementPitchViews(projectId)
+  }, [projectId])
 
   // Offres affichées : en mode réel = table `offers` (RLS), en mode mock =
   // celles de la fiche + les offres ajoutées localement via le formulaire.
@@ -181,18 +191,19 @@ export function ProjectDetailPage() {
   }
 
   const handleShare = async () => {
+    const url = `${window.location.origin}/projet/${project.id}`
     const text = `${project.title} · ${project.country} · PitchInvest`
     try {
       if (navigator.share) {
-        await navigator.share({ title: project.title, text })
+        await navigator.share({ title: project.title, text, url })
         return
       }
     } catch {
       /* ignore */
     }
     try {
-      await navigator.clipboard.writeText(text)
-      window.alert('Lien fictif copié (maquette).')
+      await navigator.clipboard.writeText(url)
+      window.alert('Lien du pitch copié dans le presse-papier.')
     } catch {
       window.prompt('Copie manuelle :', text)
     }
@@ -228,7 +239,9 @@ export function ProjectDetailPage() {
         {
           pitchId: project.id,
           investorId: user.id,
-          investorName: user.phone ?? 'Investisseur PitchInvest',
+          investorName: profile?.full_name ?? user.phone ?? 'Investisseur PitchInvest',
+          investorRole: profile?.role === 'investisseur' ? 'Investisseur' : '',
+          investorCountry: profile?.country ?? '',
           amountLabel,
           amountUsdEquivalent: amountNumber,
           equityRequestedPct: equityNumber,
@@ -387,16 +400,32 @@ export function ProjectDetailPage() {
 
               <button
                 type="button"
-                onClick={() => setBookmarked((b) => !b)}
+                onClick={() => {
+                  if (isSupabaseConfigured) {
+                    if (!user) {
+                      navigate('/inscription?role=investisseur')
+                      return
+                    }
+                    toggleWatchlistMutation.mutate({ pitchId: project.id })
+                    return
+                  }
+                  setBookmarked((b) => !b)
+                }}
                 className={[
                   'inline-flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-medium transition',
-                  bookmarked
+                  (isSupabaseConfigured
+                    ? watchlist.some((entry) => entry.pitchId === project.id)
+                    : bookmarked)
                     ? 'bg-accent text-white hover:bg-accent-dark'
                     : 'bg-surface-strong text-ink hover:bg-border',
                 ].join(' ')}
               >
                 <BookmarkIcon size={18} />
-                {bookmarked ? 'Sauvegardé' : 'Sauvegarder'}
+                {(isSupabaseConfigured
+                  ? watchlist.some((entry) => entry.pitchId === project.id)
+                  : bookmarked)
+                  ? 'Sauvegardé'
+                  : 'Sauvegarder'}
               </button>
             </div>
 

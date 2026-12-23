@@ -11,7 +11,7 @@ insert into public.pitches
    live_session_label, pitch_duration_min, tailor_fit, synopsis,
    thumbnail_url, preview_url, video_status, video_duration_s)
 values
-  ('pa-nova', 'AgriTwin · irrigation solaire précise', 'Agri-food', 'Mali', 'CFA',
+  ('pa-nova', 'AgriTwin · irrigation solaire précise 22', 'Agri-food', 'Mali', 'CFA',
    '42 000 000 CFA', 68000, 17, 12840, 18, 640, 58, 'deal_encours',
    'Mercredi · 17h30 UTC · public', 2, true,
    'Capteurs + paiement fermier pour 520 parcelles hors réseau électrique.',
@@ -95,7 +95,8 @@ on conflict (id) do update set
   video_duration_s = excluded.video_duration_s,
   updated_at = now();
 
--- Fiche détaillée curatée (AgriTwin) — les autres fiches sont synthétisées côté front.
+-- Fiche détaillée curatée (AgriTwin). Les autres fiches sont insérées par
+-- la migration 20261223000002_dynamic_app.sql.
 insert into public.pitch_details
   (pitch_id, long_description, highlights, team, financials, tags,
    funded_percentage, campaign_window, next_live_label)

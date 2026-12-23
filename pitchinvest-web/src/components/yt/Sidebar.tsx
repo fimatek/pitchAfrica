@@ -167,9 +167,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
           <hr className="my-3 border-border" />
 
           <p className="px-3 pb-2 text-[11px] leading-snug text-ink-muted">
-            PitchInvest · maquette UI front-only.
+            PitchInvest · pitchs, offres et lives synchronisés.
             <br />
-            Données et logos illustratifs.
+            Connectez-vous pour publier, investir et payer.
           </p>
         </nav>
       </aside>

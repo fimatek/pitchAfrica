@@ -2,7 +2,7 @@
  * Onboarding PitchInvest — 4 étapes guidées par illustrations, multilingue (5 langues).
  *
  *  Étape 1 : Identité (rôle + nom + pays)
- *  Étape 2 : Téléphone + OTP SMS (mock)
+ *  Étape 2 : Confirmation SMS ou e-mail selon le canal choisi
  *  Étape 3 : Profil métier (secteur / montant / bio · porteur OU investisseur)
  *  Étape 4 : Préférences (langue, notifications, CGU) puis redirection
  *
@@ -64,6 +64,7 @@ export function OnboardingPage() {
     ...EMPTY_FORM,
     role: initialRole,
     preferredLang: initialLang,
+    authChannel: auth.mode === 'supabase' ? 'email' : 'phone',
   }))
   const [step, setStep] = useState<number>(0)
   const [showError, setShowError] = useState(false)
@@ -86,7 +87,7 @@ export function OnboardingPage() {
     setOtpError(null)
   }, [step])
 
-  const stepValid = validateStep(step, form)
+  const stepValid = (step === 1 && Boolean(auth.user)) || validateStep(step, form)
   const errorKey = stepErrorKey(step, form)
   const errorMessage = errorKey ? copy.errors[errorKey] : null
 
@@ -132,13 +133,25 @@ export function OnboardingPage() {
   }
 
   async function requestOtp() {
-    if (!form.phone.replace(/\D/g, '')) return
     setOtpError(null)
     try {
+      if (form.authChannel === 'email') {
+        if (!form.email.includes('@')) return
+        await auth.sendEmailOtp(form.email)
+        return
+      }
+      if (!form.phone.replace(/\D/g, '')) return
       await auth.sendOtp(`${form.dialCode}${form.phone}`)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error('[PitchInvest] sendOtp failed:', err)
+      if (/phone provider|Unsupported phone|sms/i.test(message)) {
+        update('authChannel', 'email')
+        setOtpError(
+          'Le SMS n’est pas encore activé sur ce projet. Utilisez un e-mail pour recevoir le code.',
+        )
+        return
+      }
       setOtpError(`Envoi OTP impossible · ${message}`)
     }
   }
@@ -151,10 +164,18 @@ export function OnboardingPage() {
     setShowError(false)
 
     // Étape 1 : on doit valider l'OTP côté Supabase avant de passer à l'étape 2.
+    if (step === 1 && auth.user) {
+      setStep((current) => current + 1)
+      return
+    }
+
     if (step === 1) {
       setSubmitting(true)
       try {
-        const result = await auth.verifyOtp(`${form.dialCode}${form.phone}`, form.otp)
+        const result =
+          form.authChannel === 'email'
+            ? await auth.verifyEmailOtp(form.email, form.otp)
+            : await auth.verifyOtp(`${form.dialCode}${form.phone}`, form.otp)
         if (!result) {
           setOtpError('Code OTP invalide.')
           return
@@ -177,7 +198,7 @@ export function OnboardingPage() {
           role: form.role,
           full_name: form.fullName,
           country: form.country,
-          phone: `${form.dialCode}${form.phone}`,
+          phone: form.phone ? `${form.dialCode}${form.phone}` : undefined,
           preferred_lang: form.preferredLang,
           sectors:
             form.role === 'investisseur'
@@ -192,8 +213,14 @@ export function OnboardingPage() {
           bio: form.role === 'investisseur' ? form.bioInvestor : form.bioPorteur,
           accept_tos: form.acceptTos,
         })
-      } catch {
-        // On laisse passer : la maquette doit rester fluide même si la persistance échoue.
+      } catch (err) {
+        if (auth.mode === 'supabase') {
+          setShowError(true)
+          setOtpError(
+            err instanceof Error ? err.message : 'Enregistrement du profil impossible.',
+          )
+          return
+        }
       } finally {
         setSubmitting(false)
       }
@@ -229,7 +256,12 @@ export function OnboardingPage() {
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start">
           <aside className="hidden lg:block lg:sticky lg:top-6">
             <OnboardingIllustration kind={illustration} />
-            <ContextCard step={step} role={form.role} copy={copy} />
+            <ContextCard
+              step={step}
+              role={form.role}
+              copy={copy}
+              authChannel={form.authChannel}
+            />
           </aside>
 
           <main className="min-w-0 space-y-5">
@@ -257,8 +289,16 @@ export function OnboardingPage() {
                 authMode={auth.mode}
                 onChangeDial={(value) => update('dialCode', value)}
                 onChangePhone={(value) => update('phone', value)}
+                onChangeEmail={(value) => update('email', value)}
+                onChangeChannel={(value) => {
+                  update('authChannel', value)
+                  update('otp', '')
+                  auth.resetState()
+                  setOtpError(null)
+                }}
                 onChangeOtp={(value) => update('otp', value)}
                 onRequestOtp={requestOtp}
+                verified={Boolean(auth.user)}
               />
             )}
 
@@ -436,16 +476,18 @@ function ContextCard({
   step,
   role,
   copy,
+  authChannel,
 }: {
   step: number
   role: OnboardingRole
   copy: OnboardingCopy
+  authChannel: OnboardingForm['authChannel']
 }) {
   const profileContext =
     role === 'investisseur' ? copy.context.profileInvestor : copy.context.profilePorteur
   const items = [
     copy.context.identity,
-    copy.context.phone,
+    authChannel === 'email' ? copy.context.email : copy.context.phone,
     profileContext,
     copy.context.preferences,
   ]
@@ -605,8 +647,11 @@ function PhoneStep({
   authMode,
   onChangeDial,
   onChangePhone,
+  onChangeEmail,
+  onChangeChannel,
   onChangeOtp,
   onRequestOtp,
+  verified,
 }: {
   form: OnboardingForm
   copy: OnboardingCopy
@@ -615,8 +660,11 @@ function PhoneStep({
   authMode: 'supabase' | 'mock'
   onChangeDial: (value: string) => void
   onChangePhone: (value: string) => void
+  onChangeEmail: (value: string) => void
+  onChangeChannel: (value: 'phone' | 'email') => void
   onChangeOtp: (value: string) => void
   onRequestOtp: () => void
+  verified: boolean
 }) {
   const phoneRef = useRef<HTMLInputElement>(null)
   const otpRef = useRef<HTMLInputElement>(null)
@@ -627,15 +675,72 @@ function PhoneStep({
     }
   }, [otpSent])
 
+  const isEmail = form.authChannel === 'email'
   const otpHint = otpSent
-    ? interpolate(copy.phone.otpHintSent, {
-        dial: form.dialCode,
-        phone: form.phone || '••••••',
-      })
+    ? isEmail
+      ? interpolate(copy.phone.emailOtpHintSent, {
+          email: form.email || '••••@••••',
+        })
+      : interpolate(copy.phone.otpHintSent, {
+          dial: form.dialCode,
+          phone: form.phone || '••••••',
+        })
     : copy.phone.otpHintEmpty
 
+  if (verified) {
+    return (
+      <Section
+        title={isEmail ? copy.phone.emailTitle : copy.phone.title}
+        subtitle={isEmail ? copy.phone.emailSubtitle : copy.phone.subtitle}
+      >
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <p className="text-[14px] font-semibold text-emerald-800">{copy.phone.verifiedTitle}</p>
+          <p className="mt-1 text-[12px] text-emerald-700">{copy.phone.verifiedBody}</p>
+        </div>
+      </Section>
+    )
+  }
+
   return (
-    <Section title={copy.phone.title} subtitle={copy.phone.subtitle}>
+    <Section
+      title={isEmail ? copy.phone.emailTitle : copy.phone.title}
+      subtitle={isEmail ? copy.phone.emailSubtitle : copy.phone.subtitle}
+    >
+      {authMode === 'supabase' && (
+        <div className="mb-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => onChangeChannel('phone')}
+            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${
+              form.authChannel === 'phone' ? 'bg-ink text-white' : 'bg-surface-strong text-ink'
+            }`}
+          >
+            {copy.phone.channelSms}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeChannel('email')}
+            className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${
+              form.authChannel === 'email' ? 'bg-ink text-white' : 'bg-surface-strong text-ink'
+            }`}
+          >
+            {copy.phone.channelEmail}
+          </button>
+        </div>
+      )}
+
+      {isEmail ? (
+        <LabeledField label={copy.phone.emailLabel} hint={copy.phone.emailHint}>
+          <input
+            type="email"
+            value={form.email}
+            onChange={(event) => onChangeEmail(event.target.value)}
+            placeholder="vous@exemple.com"
+            className="w-full rounded-xl border border-border bg-white px-3 py-2 text-[14px] text-ink placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-brand"
+            autoComplete="email"
+          />
+        </LabeledField>
+      ) : (
       <LabeledField label={copy.phone.phoneLabel} hint={copy.phone.phoneHint}>
         <div className="flex gap-2">
           <select
@@ -662,23 +767,37 @@ function PhoneStep({
           />
         </div>
       </LabeledField>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-dim p-3">
         <div>
-          <p className="text-[13px] font-semibold text-ink">{copy.phone.otpBlockTitle}</p>
-          <p className="text-[12px] text-ink-muted">{copy.phone.otpBlockBody}</p>
+          <p className="text-[13px] font-semibold text-ink">
+            {isEmail ? copy.phone.emailOtpBlockTitle : copy.phone.otpBlockTitle}
+          </p>
+          <p className="text-[12px] text-ink-muted">
+            {isEmail ? copy.phone.emailOtpBlockBody : copy.phone.otpBlockBody}
+          </p>
           <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
             <span
               aria-hidden
               className={`h-1.5 w-1.5 rounded-full ${authMode === 'supabase' ? 'bg-emerald-500' : 'bg-amber-500'}`}
             />
-            {authMode === 'supabase' ? 'Supabase Auth (SMS)' : 'Mode maquette (mock)'}
+            {authMode === 'supabase'
+              ? isEmail
+                ? copy.phone.badgeEmail
+                : copy.phone.badgeSms
+              : copy.phone.badgeMock}
           </p>
         </div>
         <PitchButton
           variant="subtle"
           onClick={onRequestOtp}
-          disabled={otpSending || form.phone.replace(/\D/g, '').length < 6}
+          disabled={
+            otpSending ||
+            (form.authChannel === 'email'
+              ? !form.email.includes('@')
+              : form.phone.replace(/\D/g, '').length < 6)
+          }
           className="text-[12px]"
         >
           {otpSending
@@ -694,12 +813,12 @@ function PhoneStep({
           ref={otpRef}
           type="text"
           inputMode="numeric"
-          maxLength={6}
+          maxLength={8}
           value={form.otp}
           onChange={(event) =>
-            onChangeOtp(event.target.value.replace(/\D/g, '').slice(0, 6))
+            onChangeOtp(event.target.value.replace(/\D/g, '').slice(0, 8))
           }
-          placeholder="••••••"
+          placeholder="••••••••"
           aria-label={copy.phone.otpAria}
           className="w-44 rounded-xl border border-border bg-white px-3 py-2 text-center text-[20px] font-bold tracking-[0.4em] text-ink placeholder:text-ink-soft focus:outline-none focus:ring-2 focus:ring-brand"
         />

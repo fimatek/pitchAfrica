@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { AuthProvider } from './context/AuthContext'
 import { EntrepreneurDashboardPage } from './pages/EntrepreneurDashboardPage'
@@ -23,6 +23,7 @@ export default function App() {
           <Route element={<InvestorDashboardPage />} path="/investisseur" />
           <Route element={<PaymentEscrowPage />} path="/paiement/:id" />
           <Route element={<OnboardingPage />} path="/inscription" />
+          <Route element={<Navigate to="/" replace />} path="*" />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

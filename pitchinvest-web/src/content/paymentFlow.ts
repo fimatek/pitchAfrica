@@ -214,7 +214,7 @@ export interface DealProposal {
 /** Propose des valeurs raisonnables si l'URL n'en fournit pas. */
 export function buildDealProposal(
   project: PitchProjectMock,
-  overrides?: Partial<Pick<DealProposal, 'amountUsd' | 'equityPct'>>,
+  overrides?: Partial<Pick<DealProposal, 'amountUsd' | 'equityPct' | 'investorName' | 'investorCountry'>>,
 ): DealProposal {
   const baseAmount = Math.min(
     project.amountUsdEquivalent,
@@ -233,8 +233,8 @@ export function buildDealProposal(
       'Droit de regard sur les décisions > 5 % du capital',
       'Sortie possible au bout de 36 mois si jalons atteints',
     ],
-    investorName: 'Adèle Kouamé',
-    investorCountry: "Côte d'Ivoire",
+    investorName: overrides?.investorName ?? 'Investisseur PitchInvest',
+    investorCountry: overrides?.investorCountry ?? project.country,
     suggestedChannel: defaultChannelForCountry(project.country),
   }
 }
