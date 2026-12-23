@@ -1,0 +1,42 @@
+# Backend Supabase — PitchInvest
+
+## Mise en route
+
+1. Installer la CLI : `npm install -g supabase` (ou `scoop install supabase` sous Windows).
+2. Créer un projet sur [supabase.com](https://supabase.com), récupérer `Project URL` et `anon key`.
+3. Lier le repo : `supabase link --project-ref <ref-du-projet>`.
+4. Appliquer le schéma : `supabase db push` (ou copier `migrations/*.sql` dans l'éditeur SQL).
+5. Charger les données de démo : contenu de `seed.sql` dans l'éditeur SQL.
+6. Côté front, renseigner `.env.local` (voir `.env.example` à la racine).
+
+## Edge Functions
+
+| Fonction | Rôle | Secrets requis |
+|---|---|---|
+| `send-sms` | Hook Auth « Send SMS » → OTP via Africa's Talking | `AT_API_KEY`, `AT_USERNAME`, `AT_SENDER_ID` (optionnel), `SEND_SMS_HOOK_SECRET` |
+| `verify-flutterwave` | Vérifie une transaction après le callback front | `FLW_SECRET_KEY` |
+| `flutterwave-webhook` | Webhook Flutterwave (source de vérité paiements) | `FLW_SECRET_HASH` |
+| `livekit-token` | Génère un token LiveKit selon le rôle | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL` |
+| `stream-upload-url` | URL d'upload direct Cloudflare Stream | `CF_ACCOUNT_ID`, `CF_STREAM_TOKEN` |
+| `stream-webhook` | Webhook Cloudflare Stream (vidéo prête) | `CF_WEBHOOK_SECRET` |
+| `livekit-egress` | Enregistrement live → replay Cloudflare Stream | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL`, `CF_ACCOUNT_ID`, `CF_STREAM_TOKEN` |
+
+Déploiement :
+
+```bash
+supabase functions deploy send-sms verify-flutterwave flutterwave-webhook livekit-token livekit-egress stream-upload-url stream-webhook
+supabase secrets set FLW_SECRET_KEY=... FLW_SECRET_HASH=... LIVEKIT_URL=... LIVEKIT_API_KEY=... LIVEKIT_API_SECRET=... CF_ACCOUNT_ID=... CF_STREAM_TOKEN=... CF_WEBHOOK_SECRET=... AT_API_KEY=... AT_USERNAME=...
+```
+
+## Hook SMS (Auth)
+
+Dans le dashboard Supabase : **Authentication → Hooks → Send SMS hook** →
+pointer vers l'Edge Function `send-sms`. Copier le secret généré dans
+`SEND_SMS_HOOK_SECRET`. Sans hook configuré, Supabase peut aussi utiliser
+Twilio/MessageBird nativement (Authentication → Providers → Phone).
+
+## Webhook Flutterwave
+
+Dans le dashboard Flutterwave : **Settings → Webhooks** → URL :
+`https://<ref>.supabase.co/functions/v1/flutterwave-webhook`, et renseigner le
+« secret hash » identique à `FLW_SECRET_HASH`.

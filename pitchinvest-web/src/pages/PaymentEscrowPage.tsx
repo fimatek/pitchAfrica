@@ -43,12 +43,13 @@ import {
   buildDealProposal,
   buildMilestonesFromTemplate,
   convertFromUsd,
-  findProject,
   formatCurrency,
   getPaymentOption,
   type DealProposal,
   type SupportedCurrency,
 } from '../content/paymentFlow'
+import { usePitch } from '../lib/api'
+import { verifyFlutterwavePayment } from '../lib/api/escrow'
 import { isFlutterwaveConfigured } from '../lib/env'
 import {
   buildFlutterwaveConfig,
@@ -73,7 +74,7 @@ export function PaymentEscrowPage() {
   const params = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const projectId = params.id ?? ''
-  const project = useMemo(() => findProject(projectId), [projectId])
+  const { data: project = null } = usePitch(projectId)
   const { user } = useAuth()
 
   const proposal = useMemo<DealProposal | null>(() => {
@@ -101,6 +102,9 @@ export function PaymentEscrowPage() {
   const [otp, setOtp] = useState<string>('')
   const [signed, setSigned] = useState(false)
   const [reference, setReference] = useState<string | null>(null)
+  const [verification, setVerification] = useState<
+    'idle' | 'verifying' | 'confirmed' | 'failed'
+  >('idle')
   const [paying, setPaying] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
 
@@ -174,7 +178,8 @@ export function PaymentEscrowPage() {
     const ref = response.tx_ref || `PA-${response.transaction_id}`
     setReference(ref)
 
-    // Persistance best-effort dans Supabase si l'utilisateur est authentifié.
+    // Persistance puis vérification serveur (Edge Function `verify-flutterwave`).
+    setVerification('verifying')
     void persistEscrowTransaction({
       projectId: proposal!.project.id,
       amountUsd: firstTrancheUsd,
@@ -184,6 +189,18 @@ export function PaymentEscrowPage() {
       txRef: ref,
       transactionId: response.transaction_id,
       investorId: user?.id ?? null,
+    }).then(async () => {
+      if (!user || !response.transaction_id) {
+        setVerification('idle')
+        return
+      }
+      try {
+        const status = await verifyFlutterwavePayment(response.transaction_id, ref)
+        setVerification(status)
+      } catch {
+        // Le webhook Flutterwave reste la source de vérité en cas d'échec réseau.
+        setVerification('idle')
+      }
     })
 
     setStep(4)
@@ -307,6 +324,7 @@ export function PaymentEscrowPage() {
                 channel={channel}
                 currency={currency}
                 totalLocal={totalLocal}
+                verification={verification}
               />
             )}
 
@@ -1043,12 +1061,14 @@ function SuccessStep({
   channel,
   currency,
   totalLocal,
+  verification = 'idle',
 }: {
   proposal: DealProposal
   reference: string
   channel: PaymentChannel | null
   currency: SupportedCurrency
   totalLocal: number
+  verification?: 'idle' | 'verifying' | 'confirmed' | 'failed'
 }) {
   const channelLabel = channel ? PAYMENT_CHANNEL_META[channel].label : 'paiement'
   return (
@@ -1068,6 +1088,23 @@ function SuccessStep({
           <span className="font-mono font-semibold text-ink">{reference}</span> ·{' '}
           {formatCurrency(totalLocal, currency)} via {channelLabel}.
         </p>
+        {verification !== 'idle' && (
+          <p
+            className={[
+              'mx-auto mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-medium',
+              verification === 'confirmed'
+                ? 'bg-emerald-500 text-white'
+                : verification === 'failed'
+                  ? 'bg-red-100 text-red-700'
+                  : 'bg-white text-ink-muted',
+            ].join(' ')}
+          >
+            {verification === 'verifying' && 'Vérification serveur en cours…'}
+            {verification === 'confirmed' && '✓ Paiement vérifié côté Flutterwave'}
+            {verification === 'failed' &&
+              'Vérification échouée — le webhook Flutterwave confirmera sous peu.'}
+          </p>
+        )}
       </div>
 
       <dl className="mt-5 grid gap-3 sm:grid-cols-2">

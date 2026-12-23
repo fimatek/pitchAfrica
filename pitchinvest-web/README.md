@@ -39,76 +39,36 @@ npm run build
 > Si le binding natif Rolldown manque sous Windows, exécuter
 > `npm install @rolldown/binding-win32-x64-msvc -D` (déjà présent dans `package.json`).
 
-## Backend (Supabase Auth + Flutterwave Sandbox)
+## Backend réel (Supabase + Cloudflare Stream + LiveKit + Flutterwave)
 
-L’app détecte automatiquement la présence des variables d’environnement et
-bascule du mode maquette au mode réel sans toucher au code.
+L'app détecte automatiquement la présence des variables d'environnement et
+bascule du mode maquette au mode réel sans toucher au code. Chaque brique
+s'active indépendamment :
+
+| Brique | Variables front | Ce qui s'active |
+|---|---|---|
+| Supabase | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Auth OTP SMS, feed/fiche/dashboards sur la BDD, offres, watchlist, chat live, notifications temps réel |
+| Flutterwave | `VITE_FLUTTERWAVE_PUBLIC_KEY` | Paiement escrow réel (sandbox), vérification serveur via Edge Function |
+| Cloudflare Stream | `VITE_CF_STREAM_CUSTOMER_CODE` | Upload de pitch vidéo par le porteur + lecture HLS dans le feed |
+| LiveKit | `VITE_LIVEKIT_URL` | Live WebRTC réel (caméra porteur, jury, partage d'écran, enregistrement replay) |
 
 ### 1. Créer `.env.local`
 
-Copier `.env.example` puis renseigner les valeurs :
+Copier `.env.example` puis renseigner les valeurs. Sans ces variables : OTP
+simulé (n'importe quelle valeur) et données mockées.
 
-```dotenv
-VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-VITE_SUPABASE_ANON_KEY=ey...
-VITE_FLUTTERWAVE_PUBLIC_KEY=FLWPUBK_TEST-XXXX-X
-VITE_FLUTTERWAVE_REDIRECT_URL=http://localhost:5173/paiement/callback
-```
+### 2. Déployer le backend Supabase
 
-> Sans ces variables : OTP simulé (n’importe quelle valeur) et paiement mocké.
+Le schéma complet (tables, RLS, triggers de notification, seed) et les
+7 Edge Functions (`send-sms`, `verify-flutterwave`, `flutterwave-webhook`,
+`livekit-token`, `livekit-egress`, `stream-upload-url`, `stream-webhook`)
+vivent dans [`supabase/`](supabase/README.md) — suivre son README pas à pas :
 
-### 2. Configurer Supabase
-
-1. Activer **Phone Auth** : `Authentication → Providers → Phone` (Twilio, MessageBird ou
-   Vonage côté Supabase).
-2. Exécuter le SQL ci-dessous dans **SQL Editor** :
-
-```sql
--- Profils PitchInvest
-create table public.profiles (
-  id uuid primary key references auth.users on delete cascade,
-  role text not null check (role in ('porteur','investisseur')),
-  full_name text not null,
-  country text,
-  phone text,
-  preferred_lang text not null default 'fr',
-  sectors jsonb default '[]'::jsonb,
-  countries jsonb default '[]'::jsonb,
-  ticket_bucket text,
-  amount_bucket text,
-  bio text,
-  accept_tos boolean not null default false,
-  created_at timestamptz not null default now()
-);
-
-alter table public.profiles enable row level security;
-create policy "profil_self_select" on public.profiles
-  for select using (auth.uid() = id);
-create policy "profil_self_upsert" on public.profiles
-  for insert with check (auth.uid() = id);
-create policy "profil_self_update" on public.profiles
-  for update using (auth.uid() = id);
-
--- Transactions escrow Flutterwave
-create table public.escrow_transactions (
-  id uuid primary key default gen_random_uuid(),
-  project_id text not null,
-  investor_id uuid references auth.users on delete set null,
-  amount_usd numeric not null,
-  equity_pct numeric not null,
-  currency text not null,
-  channel text not null,
-  flw_tx_ref text not null unique,
-  flw_transaction_id bigint,
-  status text not null default 'pending',
-  created_at timestamptz not null default now()
-);
-
-alter table public.escrow_transactions enable row level security;
-create policy "escrow_self_read" on public.escrow_transactions
-  for select using (auth.uid() = investor_id);
-create policy "escrow_self_insert" on public.escrow_transactions
-  for insert with check (auth.uid() = investor_id);
+```powershell
+supabase link --project-ref <ref>
+supabase db push          # migrations
+supabase functions deploy # Edge Functions
+supabase secrets set ...  # FLW_SECRET_KEY, LIVEKIT_*, CF_*, AT_*
 ```
 
 ### 3. Configurer Flutterwave (Sandbox)
@@ -116,19 +76,22 @@ create policy "escrow_self_insert" on public.escrow_transactions
 1. Créer un compte sur [dashboard.flutterwave.com](https://dashboard.flutterwave.com)
    en mode **Test**.
 2. `Settings → API keys` → copier la **Public Key** (`FLWPUBK_TEST-...`) dans
-   `.env.local`.
-3. Cartes de test : voir [docs Flutterwave](https://developer.flutterwave.com/docs/test-cards-and-bank-accounts).
+   `.env.local` et la **Secret Key** dans les secrets Supabase (`FLW_SECRET_KEY`).
+3. `Settings → Webhooks` → pointer vers l'Edge Function `flutterwave-webhook`
+   et renseigner le secret hash (`FLW_SECRET_HASH`).
+4. Cartes de test : voir [docs Flutterwave](https://developer.flutterwave.com/docs/test-cards-and-bank-accounts).
    - Carte succès : `5531 8866 5214 2950` · CVV `564` · Expiration `09/32` · PIN `3310` · OTP `12345`.
 
-### 4. Aller plus loin (recommandé)
+### 4. Déploiement production
 
-- **Vérification serveur** : créer une Edge Function Supabase `verify-flutterwave` qui
-  appelle `GET /v3/transactions/:id/verify` avec la **Secret key** (jamais côté front)
-  puis met à jour `escrow_transactions.status`.
-- **Webhook** : configurer le webhook Flutterwave (`Settings → Webhooks`) pour pointer
-  vers la même Edge Function et capter les paiements asynchrones (USSD, mobile money).
-- **SMS porteur** : déclencher un Twilio/AfricasTalking depuis l’Edge Function pour
-  notifier le porteur dès qu’une tranche est confirmée.
+- **Front** : Vercel — importer le repo, racine `pitchinvest-web/`, framework Vite.
+  Renseigner toutes les variables `VITE_*` dans *Project Settings → Environment
+  Variables*. Le fichier `vercel.json` gère les rewrites SPA.
+- **Edge Functions** : `supabase functions deploy` (voir `supabase/README.md`).
+- **Webhooks** : Cloudflare Stream → `stream-webhook`, Flutterwave → `flutterwave-webhook`.
+- **Vérification finale** : dérouler le parcours complet en mode réel
+  (onboarding OTP → upload pitch → offre → live → paiement) puis en mode
+  maquette (sans `.env.local`) pour valider le repli.
 
 ## Organisation
 

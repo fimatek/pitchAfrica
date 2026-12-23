@@ -5,11 +5,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
-import { MOCK_PITCH_PROJECTS, STATUS_META, type PitchProjectMock } from '../../content/mockProjects'
+import { STATUS_META } from '../../content/mockProjects'
+import { useAuth } from '../../context/AuthContext'
+import { usePitches, useToggleWatchlist, useWatchlist, type PitchProject } from '../../lib/api'
+import { isSupabaseConfigured } from '../../lib/env'
 import { formatCount } from '../../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../../lib/posterGradients'
 
 import { PitchButton } from '../PitchButton'
+import { StreamPlayer, hasPlayableVideo } from './StreamPlayer'
 import {
   BookmarkIcon,
   ChatIcon,
@@ -22,7 +26,7 @@ import {
 } from '../yt/Icon'
 
 interface PitchVideoPreviewProps {
-  project: PitchProjectMock | null
+  project: PitchProject | null
   onClose: () => void
 }
 
@@ -55,10 +59,27 @@ export function PitchVideoPreview({ project, onClose }: PitchVideoPreviewProps) 
     setDraftComment('')
   }, [project?.id])
 
-  const related = useMemo<PitchProjectMock[]>(() => {
+  const { data: allPitches = [] } = usePitches()
+  const related = useMemo<PitchProject[]>(() => {
     if (!project) return []
-    return MOCK_PITCH_PROJECTS.filter((item) => item.id !== project.id).slice(0, 6)
-  }, [project])
+    return allPitches.filter((item) => item.id !== project.id).slice(0, 6)
+  }, [allPitches, project])
+
+  // Watchlist réelle (bouton « Sauvegarder ») quand Supabase est configuré.
+  const { user } = useAuth()
+  const { data: watchlist = [] } = useWatchlist(user?.id)
+  const toggleWatchlistMutation = useToggleWatchlist(user?.id)
+  const isSaved = isSupabaseConfigured
+    ? watchlist.some((entry) => entry.pitchId === project?.id)
+    : bookmarked
+
+  const handleBookmark = () => {
+    if (isSupabaseConfigured && user && project) {
+      toggleWatchlistMutation.mutate({ pitchId: project.id })
+      return
+    }
+    setBookmarked((b) => !b)
+  }
 
   if (!project) return null
 
@@ -126,20 +147,24 @@ export function PitchVideoPreview({ project, onClose }: PitchVideoPreviewProps) 
           {/* Colonne principale — lecteur + actions + description + commentaires */}
           <div className="min-w-0 space-y-5">
             <div className="relative overflow-hidden rounded-xl bg-black">
-              <div className="aspect-video w-full" style={{ backgroundImage: gradient }}>
-                <div className="absolute inset-0 flex items-center justify-center bg-black/15">
-                  <button
-                    type="button"
-                    aria-label="Lecture simulée"
-                    className="flex h-20 w-20 items-center justify-center rounded-full bg-white/85 text-ink shadow-lg transition hover:scale-105"
-                  >
-                    <PlayIcon size={32} />
-                  </button>
+              {hasPlayableVideo(project) ? (
+                <StreamPlayer project={project} autoplay />
+              ) : (
+                <div className="aspect-video w-full" style={{ backgroundImage: gradient }}>
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/15">
+                    <button
+                      type="button"
+                      aria-label="Lecture simulée"
+                      className="flex h-20 w-20 items-center justify-center rounded-full bg-white/85 text-ink shadow-lg transition hover:scale-105"
+                    >
+                      <PlayIcon size={32} />
+                    </button>
+                  </div>
+                  <span className="absolute bottom-3 right-3 rounded-md bg-black/80 px-2 py-1 text-[12px] font-medium text-white">
+                    ≈ {project.pitchDurationMin} min · 720p
+                  </span>
                 </div>
-                <span className="absolute bottom-3 right-3 rounded-md bg-black/80 px-2 py-1 text-[12px] font-medium text-white">
-                  ≈ {project.pitchDurationMin} min · 720p
-                </span>
-              </div>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -228,17 +253,17 @@ export function PitchVideoPreview({ project, onClose }: PitchVideoPreviewProps) 
 
                 <button
                   type="button"
-                  aria-pressed={bookmarked}
-                  onClick={() => setBookmarked((b) => !b)}
+                  aria-pressed={isSaved}
+                  onClick={handleBookmark}
                   className={[
                     'flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-medium transition',
-                    bookmarked
+                    isSaved
                       ? 'bg-accent text-white hover:bg-accent-dark'
                       : 'bg-surface-strong text-ink hover:bg-border',
                   ].join(' ')}
                 >
                   <BookmarkIcon size={18} />
-                  {bookmarked ? 'Sauvegardé' : 'Sauvegarder'}
+                  {isSaved ? 'Sauvegardé' : 'Sauvegarder'}
                 </button>
               </div>
             </div>
@@ -346,8 +371,12 @@ export function PitchVideoPreview({ project, onClose }: PitchVideoPreviewProps) 
                       className="flex w-full gap-3 rounded-lg p-1 text-left hover:bg-surface-strong"
                     >
                       <span
-                        className="relative h-[68px] w-[120px] shrink-0 overflow-hidden rounded-md"
-                        style={{ backgroundImage: itemGradient }}
+                        className="relative h-[68px] w-[120px] shrink-0 overflow-hidden rounded-md bg-cover bg-center"
+                        style={
+                          item.thumbnailUrl
+                            ? { backgroundImage: `url(${item.thumbnailUrl})` }
+                            : { backgroundImage: itemGradient }
+                        }
                       >
                         <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 text-[10px] font-medium text-white">
                           {item.pitchDurationMin}:00

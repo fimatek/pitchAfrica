@@ -1,6 +1,6 @@
 /**
  * Feed investisseur · grille vidéos style YouTube avec chips + sidebar.
- * Données 100 % mockées · lien profond URL (sector, status, q).
+ * Données servies par la couche API (Supabase si configuré, sinon mock).
  */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -14,13 +14,12 @@ import { VideoCard } from '../components/yt/VideoCard'
 import {
   AMOUNT_BUCKETS_META,
   COUNTRY_FILTERS,
-  MOCK_PITCH_PROJECTS,
   SECTOR_FILTERS,
   type AmountBucketId,
-  type PitchProjectMock,
   type ProjectStatusMock,
 } from '../content/mockProjects'
 import type { LandingLang } from '../content/landingCopy'
+import { usePitches, type PitchProject } from '../lib/api'
 
 const SECTOR_CHIPS = SECTOR_FILTERS.map((label) => ({
   id: label,
@@ -37,6 +36,7 @@ const STATUS_OPTIONS: Array<{ id: 'all' | ProjectStatusMock; label: string }> = 
 export function InvestorFeedPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [lang, setLang] = useState<LandingLang>('fr')
+  const { data: pitches = [], isLoading } = usePitches()
 
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [sector, setSector] = useState<(typeof SECTOR_FILTERS)[number]>(
@@ -48,7 +48,7 @@ export function InvestorFeedPage() {
     (searchParams.get('status') as (typeof STATUS_OPTIONS)[number]['id']) || 'all',
   )
   const [prioritizeMatches, setPrioritizeMatches] = useState(true)
-  const [highlighted, setHighlighted] = useState<PitchProjectMock | null>(null)
+  const [highlighted, setHighlighted] = useState<PitchProject | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
 
   // Réagir aux changements d’URL provenant de la sidebar
@@ -70,19 +70,19 @@ export function InvestorFeedPage() {
   useEffect(() => {
     const handler = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
-      const next = MOCK_PITCH_PROJECTS.find((project) => project.id === id)
+      const next = pitches.find((project) => project.id === id)
       if (next) setHighlighted(next)
     }
     window.addEventListener('pitch:open-project', handler)
     return () => window.removeEventListener('pitch:open-project', handler)
-  }, [])
+  }, [pitches])
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase()
     const bucketPredicate =
       AMOUNT_BUCKETS_META.find((meta) => meta.id === amountBucket)?.match ?? (() => true)
 
-    const base = MOCK_PITCH_PROJECTS.filter((project) => {
+    const base = pitches.filter((project) => {
       const matchesText =
         !normalized ||
         project.title.toLowerCase().includes(normalized) ||
@@ -104,7 +104,7 @@ export function InvestorFeedPage() {
       }
       return b.views - a.views
     })
-  }, [amountBucket, country, prioritizeMatches, query, sector, status])
+  }, [amountBucket, country, pitches, prioritizeMatches, query, sector, status])
 
   const resetFilters = () => {
     setSector('Tous')
@@ -219,7 +219,17 @@ export function InvestorFeedPage() {
 
         {/* Grille feed */}
         <section aria-live="polite" className="mt-6">
-          {filtered.length === 0 ? (
+          {isLoading ? (
+            <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div key={index} className="animate-pulse space-y-3">
+                  <div className="aspect-video w-full rounded-xl bg-surface-strong" />
+                  <div className="h-4 w-3/4 rounded bg-surface-strong" />
+                  <div className="h-3 w-1/2 rounded bg-surface-strong" />
+                </div>
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-surface-dim p-10 text-center">
               <p className="text-[18px] font-semibold text-ink">Aucun pitch ne correspond.</p>
               <p className="mt-2 text-[14px] text-ink-muted">

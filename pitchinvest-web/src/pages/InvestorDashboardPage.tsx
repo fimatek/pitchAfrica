@@ -16,7 +16,7 @@
  * `released`), pour préfigurer l'écran 7 (escrow & paiements).
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { PitchButton } from '../components/PitchButton'
@@ -53,6 +53,14 @@ import {
   type SavedProject,
 } from '../content/dashboardInvestor'
 import type { LandingLang } from '../content/landingCopy'
+import { useAuth } from '../context/AuthContext'
+import {
+  useMyOffers,
+  usePortfolio,
+  useUpdateEscrowMilestone,
+  useWatchlist,
+} from '../lib/api'
+import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
 
@@ -78,13 +86,44 @@ const OFFER_STATUS_LABEL: Record<
 export function InvestorDashboardPage() {
   const [lang, setLang] = useState<LandingLang>('fr')
   const dashboard = INVESTOR_DASHBOARD
-  const { profile, capitalDeployedSeries, juryInvites, reviews, savedProjects } =
-    dashboard
+  const { profile, capitalDeployedSeries, juryInvites, reviews } = dashboard
+
+  const { user } = useAuth()
+  const { data: remotePortfolio = [] } = usePortfolio(user?.id)
+  const { data: remoteOffers = [] } = useMyOffers(user?.id)
+  const { data: remoteWatchlist = [] } = useWatchlist(user?.id)
+  const milestoneMutation = useUpdateEscrowMilestone(user?.id)
+
+  // Mode réel : escrow + offres + watchlist Supabase. Mode maquette : persona Adèle.
+  const savedProjects: SavedProject[] = isSupabaseConfigured
+    ? remoteWatchlist.map((entry) => ({
+        projectId: entry.pitchId,
+        savedAtLabel: 'sauvegardé',
+        note: entry.note,
+      }))
+    : dashboard.savedProjects
 
   const [portfolio, setPortfolio] = useState<PortfolioDeal[]>(
     dashboard.portfolio,
   )
   const [openOffers, setOpenOffers] = useState<OpenOffer[]>(dashboard.openOffers)
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    setPortfolio(remotePortfolio)
+    setOpenOffers(
+      remoteOffers
+        .filter((offer) => offer.status !== 'accepted')
+        .map((offer) => ({
+          id: offer.id,
+          projectId: offer.pitchId ?? '',
+          amountUsd: offer.amountUsdEquivalent,
+          amountLabel: offer.amountLabel,
+          equityPct: offer.equityRequestedPct,
+          submittedAgoLabel: offer.submittedAgoLabel,
+          status: offer.status as OpenOfferStatus,
+        })),
+    )
+  }, [remoteOffers, remotePortfolio])
   const [statusFilter, setStatusFilter] = useState<'all' | DealStatus>('all')
   const [publicProfile, setPublicProfile] = useState(profile.publicProfile)
 
@@ -122,6 +161,9 @@ export function InvestorDashboardPage() {
         }
       }),
     )
+    if (isSupabaseConfigured) {
+      milestoneMutation.mutate({ escrowId: milestoneId, action: 'release' })
+    }
   }
 
   function disputeMilestone(dealId: string, milestoneId: string) {
@@ -139,6 +181,9 @@ export function InvestorDashboardPage() {
         }
       }),
     )
+    if (isSupabaseConfigured) {
+      milestoneMutation.mutate({ escrowId: milestoneId, action: 'dispute' })
+    }
   }
 
   function updateOfferStatus(offerId: string, next: OpenOfferStatus) {

@@ -38,11 +38,32 @@ import {
   type LiveOffer,
   type LiveOfferStatus,
 } from '../content/liveSession'
-import { MOCK_PITCH_PROJECTS, type PitchProjectMock } from '../content/mockProjects'
+import type { PitchProjectMock } from '../content/mockProjects'
 import { getProjectDetail } from '../content/projectDetails'
 import type { LandingLang } from '../content/landingCopy'
+import { LiveKitStage } from '../components/live/LiveKitStage'
+import { useAuth } from '../context/AuthContext'
+import {
+  useCreateOffer,
+  usePitch,
+  usePitchOffers,
+  useRespondToOffer,
+} from '../lib/api'
+import {
+  createLiveSession,
+  getLiveSessionForPitch,
+  listChatMessages,
+  sendChatMessage,
+  subscribeToChat,
+  toggleLiveRecording,
+  type LiveSessionRecord,
+} from '../lib/api/live'
+import { isLivekitConfigured, isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
+
+/** Live réel actif seulement si Supabase ET LiveKit sont configurés. */
+const IS_REAL_LIVE = isSupabaseConfigured && isLivekitConfigured
 
 /* ──────────────────────────────────────────────────────────────────────────── *
  *  Helpers de présentation
@@ -89,15 +110,55 @@ export function LivePitchPage() {
   const params = useParams<{ id: string }>()
   const projectId = params.id ?? ''
 
-  const project = useMemo<PitchProjectMock | null>(
-    () => MOCK_PITCH_PROJECTS.find((p) => p.id === projectId) ?? null,
-    [projectId],
-  )
+  const { user } = useAuth()
+  const { data: project = null, isLoading: projectLoading } = usePitch(projectId)
   const session = useMemo(() => getLiveSession(projectId), [projectId])
   const detail = useMemo(() => (project ? getProjectDetail(project) : null), [project])
 
   const [lang, setLang] = useState<LandingLang>('fr')
   const [role, setRole] = useState<ViewerRole>('spectator')
+
+  /* ──── Session live réelle (Supabase + LiveKit) ──── */
+  const [liveSession, setLiveSession] = useState<LiveSessionRecord | null>(null)
+  const [liveParticipants, setLiveParticipants] = useState(0)
+  const [isRecording, setRecording] = useState(false)
+  const isOwner = Boolean(user && project?.ownerId === user.id)
+
+  const toggleRecording = () => {
+    if (!liveSession) return
+    const action = isRecording ? 'stop' : 'start'
+    setRecording(!isRecording)
+    toggleLiveRecording(liveSession.id, action).catch((err) => {
+      setRecording(isRecording)
+      window.alert(
+        `Enregistrement impossible : ${err instanceof Error ? err.message : err}`,
+      )
+    })
+  }
+
+  useEffect(() => {
+    if (!IS_REAL_LIVE || !projectId) return
+    let cancelled = false
+    void getLiveSessionForPitch(projectId).then(async (existing) => {
+      if (cancelled) return
+      if (existing) {
+        setLiveSession(existing)
+        return
+      }
+      // Le porteur crée la session à la volée s'il n'y en a pas.
+      if (isOwner && project) {
+        try {
+          const created = await createLiveSession(projectId, `Live Session · ${project.title}`)
+          if (!cancelled) setLiveSession(created)
+        } catch {
+          /* pas de session : la page reste en attente */
+        }
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, isOwner, project])
 
   /* ──── Timer / phases ──── */
   const [phaseIdx, setPhaseIdx] = useState(0)
@@ -129,13 +190,33 @@ export function LivePitchPage() {
   const [reactions, setReactions] = useState({ clap: 124, fire: 88, idea: 42, heart: 256 })
 
   /* ──── Chat ──── */
-  const [chat, setChat] = useState<LiveChatMessage[]>(() => LIVE_CHAT_SEED)
+  const [chat, setChat] = useState<LiveChatMessage[]>(() =>
+    IS_REAL_LIVE ? [] : LIVE_CHAT_SEED,
+  )
   const [draft, setDraft] = useState('')
   const ambientIdx = useRef(0)
 
-  // Ambiance live : un message public toutes les ~7 secondes (en boucle).
+  // Mode réel : historique + abonnement Realtime au chat de la session.
   useEffect(() => {
-    if (isPaused || sessionEnded) return
+    if (!IS_REAL_LIVE || !liveSession) return
+    let cancelled = false
+    void listChatMessages(liveSession.id).then((history) => {
+      if (!cancelled) setChat(history)
+    })
+    const unsubscribe = subscribeToChat(liveSession.id, (message) => {
+      setChat((prev) =>
+        prev.some((m) => m.id === message.id) ? prev : [...prev, message],
+      )
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [liveSession])
+
+  // Mode maquette : ambiance live, un message public toutes les ~7 secondes.
+  useEffect(() => {
+    if (IS_REAL_LIVE || isPaused || sessionEnded) return
     const id = setInterval(() => {
       setChat((prev) => {
         const pool = LIVE_CHAT_AMBIENT_POOL
@@ -157,6 +238,19 @@ export function LivePitchPage() {
     event.preventDefault()
     const trimmed = draft.trim()
     if (!trimmed) return
+
+    if (IS_REAL_LIVE && liveSession && user) {
+      // Persisté + rediffusé à tous via Realtime (le message reviendra par l'abonnement).
+      void sendChatMessage({
+        sessionId: liveSession.id,
+        authorId: user.id,
+        authorName: user.phone ?? 'Participant',
+        text: trimmed,
+      })
+      setDraft('')
+      return
+    }
+
     setChat((prev) => [
       ...prev,
       {
@@ -171,7 +265,30 @@ export function LivePitchPage() {
   }
 
   /* ──── Offres live ──── */
-  const [offers, setOffers] = useState<LiveOffer[]>(() => session.seedOffers)
+  const { data: remoteOffers = [] } = usePitchOffers(IS_REAL_LIVE ? projectId : '')
+  const createOfferMutation = useCreateOffer()
+  const respondMutation = useRespondToOffer(projectId)
+
+  const [offers, setOffers] = useState<LiveOffer[]>(() =>
+    IS_REAL_LIVE ? [] : session.seedOffers,
+  )
+
+  // Mode réel : projection des offres Supabase vers le format d'affichage live.
+  useEffect(() => {
+    if (!IS_REAL_LIVE) return
+    setOffers(
+      remoteOffers.map((offer) => ({
+        id: offer.id,
+        investorId: offer.investorId ?? offer.investorName,
+        amountLabel: offer.amountLabel,
+        amountUsdEquivalent: offer.amountUsdEquivalent,
+        equityPct: offer.equityRequestedPct,
+        conditions: offer.conditions,
+        status: offer.status as LiveOfferStatus,
+        announcedAt: 0,
+      })),
+    )
+  }, [remoteOffers])
 
   const investorById = useMemo(() => {
     const map = new Map<string, LiveInvestor>()
@@ -181,6 +298,45 @@ export function LivePitchPage() {
 
   const updateOffer = (id: string, status: LiveOfferStatus) => {
     setOffers((prev) => prev.map((offer) => (offer.id === id ? { ...offer, status } : offer)))
+    if (IS_REAL_LIVE) {
+      respondMutation.mutate({ offerId: id, status })
+    }
+  }
+
+  const announceRealOffer = () => {
+    if (!user || !project) {
+      window.alert('Connectez-vous pour annoncer une offre.')
+      return
+    }
+    const amount = window.prompt('Montant de votre offre (équiv. USD) ?')
+    const equity = window.prompt('% de parts demandées ?')
+    const amountNumber = Number((amount ?? '').replace(/[^\d.]/g, ''))
+    const equityNumber = Number((equity ?? '').replace(',', '.'))
+    if (!amountNumber || !equityNumber) return
+    createOfferMutation.mutate({
+      pitchId: project.id,
+      investorId: user.id,
+      investorName: user.phone ?? 'Investisseur PitchInvest',
+      amountLabel: `${amountNumber.toLocaleString('fr-FR')} USD`,
+      amountUsdEquivalent: amountNumber,
+      equityRequestedPct: equityNumber,
+      conditions: ['Annoncée en live'],
+      liveSessionId: liveSession?.id,
+    })
+  }
+
+  /* ──── Chargement (mode réel) ──── */
+  if (projectLoading) {
+    return (
+      <AppShell lang={lang} onChangeLang={setLang}>
+        <div className="mx-auto w-full max-w-[1500px] px-3 pb-12 sm:px-6">
+          <div className="mt-6 animate-pulse space-y-4">
+            <div className="h-14 w-full rounded-2xl bg-surface-strong" />
+            <div className="aspect-video w-full rounded-2xl bg-surface-strong" />
+          </div>
+        </div>
+      </AppShell>
+    )
   }
 
   /* ──── Cas projet introuvable ──── */
@@ -213,50 +369,91 @@ export function LivePitchPage() {
           phaseLabel={currentPhase.label}
           secondsLeft={secondsLeft}
           sessionEnded={sessionEnded}
-          viewers={viewers}
+          viewers={IS_REAL_LIVE ? liveParticipants : viewers}
           onClose={() => navigate(`/projet/${project.id}`)}
         />
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr),360px]">
           {/* ====== Colonne principale ====== */}
           <div className="space-y-5">
-            {/* Jury : 5 webcams */}
-            <section aria-label="Jury investisseurs en direct">
-              <header className="mb-2 flex items-center justify-between">
-                <h2 className="text-[14px] font-semibold text-ink">
-                  Jury · 5 investisseurs en plateau
-                </h2>
-                <span className="text-[12px] text-ink-muted">
-                  Cliquez sur un tile pour mettre en valeur · maquette
-                </span>
-              </header>
-              <div className="pa-scroll-x flex gap-3 overflow-x-auto sm:grid sm:grid-cols-5 sm:gap-3 sm:overflow-visible">
-                {LIVE_INVESTORS.map((inv) => (
-                  <InvestorTile key={inv.id} investor={inv} />
-                ))}
-              </div>
-            </section>
+            {IS_REAL_LIVE ? (
+              /* Scène WebRTC réelle : porteur + jury + partage d'écran (LiveKit) */
+              liveSession ? (
+                <div className="space-y-3">
+                  <LiveKitStage
+                    sessionId={liveSession.id}
+                    requestedRole={isOwner ? 'porter' : 'spectator'}
+                    onParticipantCount={setLiveParticipants}
+                  />
+                  {isOwner && (
+                    <div className="flex items-center justify-between rounded-2xl border border-border bg-white px-4 py-3">
+                      <p className="text-[13px] text-ink-muted">
+                        {isRecording
+                          ? 'Enregistrement en cours — le replay sera publié dans le feed.'
+                          : 'Enregistrez la session pour proposer un replay.'}
+                      </p>
+                      <PitchButton
+                        variant={isRecording ? 'subtle' : 'primary'}
+                        onClick={toggleRecording}
+                      >
+                        {isRecording ? '■ Arrêter l’enregistrement' : '● Enregistrer le live'}
+                      </PitchButton>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-border bg-black text-center text-[14px] text-white/85">
+                  <div>
+                    <p className="font-semibold">Le live n’a pas encore démarré</p>
+                    <p className="mt-1 text-white/60">
+                      {isOwner
+                        ? 'Création de votre salle en cours…'
+                        : 'Le porteur ouvrira la salle prochainement — restez sur cette page.'}
+                    </p>
+                  </div>
+                </div>
+              )
+            ) : (
+              <>
+                {/* Jury : 5 webcams (maquette) */}
+                <section aria-label="Jury investisseurs en direct">
+                  <header className="mb-2 flex items-center justify-between">
+                    <h2 className="text-[14px] font-semibold text-ink">
+                      Jury · 5 investisseurs en plateau
+                    </h2>
+                    <span className="text-[12px] text-ink-muted">
+                      Cliquez sur un tile pour mettre en valeur · maquette
+                    </span>
+                  </header>
+                  <div className="pa-scroll-x flex gap-3 overflow-x-auto sm:grid sm:grid-cols-5 sm:gap-3 sm:overflow-visible">
+                    {LIVE_INVESTORS.map((inv) => (
+                      <InvestorTile key={inv.id} investor={inv} />
+                    ))}
+                  </div>
+                </section>
 
-            {/* Stage entrepreneur */}
-            <EntrepreneurStage
-              project={project}
-              teamName={teamName}
-              currentPhase={currentPhase.label}
-              currentHelper={currentPhase.helper}
-              secondsLeft={secondsLeft}
-              sessionEnded={sessionEnded}
-              onShare={async () => {
-                const text = `Pitch live ${project.title} sur PitchInvest`
-                try {
-                  if (navigator.share) await navigator.share({ title: project.title, text })
-                  else await navigator.clipboard.writeText(text)
-                } catch {
-                  /* ignore */
-                }
-              }}
-              reactions={reactions}
-              onReact={(key) => setReactions((prev) => ({ ...prev, [key]: prev[key] + 1 }))}
-            />
+                {/* Stage entrepreneur (maquette) */}
+                <EntrepreneurStage
+                  project={project}
+                  teamName={teamName}
+                  currentPhase={currentPhase.label}
+                  currentHelper={currentPhase.helper}
+                  secondsLeft={secondsLeft}
+                  sessionEnded={sessionEnded}
+                  onShare={async () => {
+                    const text = `Pitch live ${project.title} sur PitchInvest`
+                    try {
+                      if (navigator.share) await navigator.share({ title: project.title, text })
+                      else await navigator.clipboard.writeText(text)
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  reactions={reactions}
+                  onReact={(key) => setReactions((prev) => ({ ...prev, [key]: prev[key] + 1 }))}
+                />
+              </>
+            )}
 
             {/* Timeline phases */}
             <PhaseTimeline
@@ -275,10 +472,14 @@ export function LivePitchPage() {
             <LiveOffersPanel
               offers={offers}
               investorById={investorById}
-              role={role}
+              role={IS_REAL_LIVE ? (isOwner ? 'porter' : 'spectator') : role}
               onRoleSwitch={(next) => setRole(next)}
               onAction={(offerId, next) => updateOffer(offerId, next)}
               onAnnounce={() => {
+                if (IS_REAL_LIVE) {
+                  announceRealOffer()
+                  return
+                }
                 if (!currentPhase || currentPhase.id !== 'offers') {
                   window.alert(
                     'Les offres s’annoncent durant la phase « Annonce & décisions ». Avancez la phase ou attendez le timer.',
@@ -306,7 +507,7 @@ export function LivePitchPage() {
             draft={draft}
             onChangeDraft={setDraft}
             onSubmit={sendChat}
-            viewers={viewers}
+            viewers={IS_REAL_LIVE ? liveParticipants : viewers}
             paused={isPaused}
           />
         </div>

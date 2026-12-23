@@ -16,11 +16,12 @@
  * de Aminata Traoré (AgriTwin + MaziwaPlus + Téranga Snack) et leurs offres.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { PitchButton } from '../components/PitchButton'
 import { PitchLink } from '../components/PitchLink'
+import { PitchUploadModal } from '../components/entrepreneur/PitchUploadModal'
 import { AppShell } from '../components/yt/AppShell'
 import {
   BellIcon,
@@ -48,8 +49,12 @@ import type { LandingLang } from '../content/landingCopy'
 import { STATUS_META } from '../content/mockProjects'
 import {
   OFFER_STATUS_META,
+  getProjectDetail,
   type OfferStatus,
 } from '../content/projectDetails'
+import { useAuth } from '../context/AuthContext'
+import { useOwnedPitches, useOwnerOffers, useRespondToOffer } from '../lib/api'
+import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
 
@@ -79,18 +84,37 @@ export function EntrepreneurDashboardPage() {
   const dashboard = ENTREPRENEUR_DASHBOARD
   const { profile, engagementSeries, upcomingLives, emptyOffersCheer } = dashboard
 
-  const ownedPitches = useMemo(
-    () => getOwnedPitches(dashboard.pitchIds),
-    [dashboard.pitchIds],
-  )
-  const initialOffers = useMemo(
-    () => collectOwnerOffers(ownedPitches),
-    [ownedPitches],
-  )
+  const { user } = useAuth()
+  const { data: remotePitches = [] } = useOwnedPitches(user?.id)
+  const { data: remoteOffers = [] } = useOwnerOffers(user?.id)
+  const respondMutation = useRespondToOffer('owner-dashboard')
+
+  // Mode réel : pitchs + offres depuis Supabase. Mode maquette : persona Aminata.
+  const ownedPitches = useMemo<OwnedPitchSummary[]>(() => {
+    if (isSupabaseConfigured) {
+      return remotePitches.map((project) => ({
+        project,
+        fundedPercentage: getProjectDetail(project).fundedPercentage,
+        offers: [],
+      }))
+    }
+    return getOwnedPitches(dashboard.pitchIds)
+  }, [dashboard.pitchIds, remotePitches])
+
+  const initialOffers = useMemo<OwnerOffer[]>(() => {
+    if (isSupabaseConfigured) {
+      return remoteOffers.map((offer) => ({ ...offer, project: offer.project }))
+    }
+    return collectOwnerOffers(ownedPitches)
+  }, [ownedPitches, remoteOffers])
 
   const [offers, setOffers] = useState<OwnerOffer[]>(initialOffers)
+  useEffect(() => {
+    setOffers(initialOffers)
+  }, [initialOffers])
   const [statusFilter, setStatusFilter] = useState<'all' | OfferStatus>('all')
   const [steps, setSteps] = useState<NextStep[]>(dashboard.nextSteps)
+  const [uploadOpen, setUploadOpen] = useState(false)
 
   const totalViews = ownedPitches.reduce(
     (acc, summary) => acc + summary.project.views,
@@ -120,6 +144,9 @@ export function EntrepreneurDashboardPage() {
     setOffers((current) =>
       current.map((o) => (o.id === offerId ? { ...o, status: next } : o)),
     )
+    if (isSupabaseConfigured) {
+      respondMutation.mutate({ offerId, status: next })
+    }
   }
 
   function toggleStep(id: string) {
@@ -129,8 +156,12 @@ export function EntrepreneurDashboardPage() {
   }
 
   function handleNewPitch() {
+    if (isSupabaseConfigured && user) {
+      setUploadOpen(true)
+      return
+    }
     window.alert(
-      "Maquette : ici s'ouvrira l'uploader vidéo (Cloudinary/Mux), 3 min max, compression auto.",
+      "Maquette : ici s'ouvrira l'uploader vidéo (Cloudflare Stream), 3 min max, compression auto.",
     )
   }
 
@@ -185,6 +216,8 @@ export function EntrepreneurDashboardPage() {
           </aside>
         </div>
       </div>
+
+      <PitchUploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </AppShell>
   )
 }

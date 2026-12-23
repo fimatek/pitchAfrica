@@ -9,11 +9,11 @@ import { useNavigate } from 'react-router-dom'
 
 import { LanguageSwitcher } from '../LanguageSwitcher'
 import { LogoMark } from '../LogoMark'
-import { PitchButton } from '../PitchButton'
 import { PitchLink } from '../PitchLink'
 import type { LandingLang } from '../../content/landingCopy'
 
-import { BellIcon, HamburgerIcon, PlusIcon, SearchIcon } from './Icon'
+import { HamburgerIcon, PlusIcon, SearchIcon } from './Icon'
+import { NotificationsBell } from './NotificationsBell'
 import { SearchBar } from './SearchBar'
 
 interface TopBarProps {
@@ -83,17 +83,7 @@ export function TopBar({
             <span>Pitcher</span>
           </PitchLink>
 
-          <PitchButton
-            aria-label="Notifications (maquette)"
-            variant="icon"
-            onClick={() =>
-              window.alert(
-                'Notifications fictives : nouvelle offre, rappel pitch live, projet financé.',
-              )
-            }
-          >
-            <BellIcon />
-          </PitchButton>
+          <NotificationsBell />
 
           <div className="hidden md:block">
             <LanguageSwitcher dense onChange={onChangeLang} value={lang} />

@@ -9,7 +9,7 @@
  *  └────────────────────────────────────────┴─────────────────────┘
  */
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { PitchButton } from '../components/PitchButton'
@@ -26,18 +26,25 @@ import {
 } from '../components/yt/Icon'
 import { VideoCard } from '../components/yt/VideoCard'
 import { PitchVideoPreview } from '../components/project/PitchVideoPreview'
-import {
-  MOCK_PITCH_PROJECTS,
-  STATUS_META,
-  type PitchProjectMock,
-} from '../content/mockProjects'
+import { StreamPlayer, hasPlayableVideo } from '../components/project/StreamPlayer'
+import { STATUS_META } from '../content/mockProjects'
 import {
   OFFER_STATUS_META,
-  getProjectDetail,
   type OfferStatus,
   type ProjectOffer,
 } from '../content/projectDetails'
 import type { LandingLang } from '../content/landingCopy'
+import { useAuth } from '../context/AuthContext'
+import {
+  useCreateOffer,
+  usePitch,
+  usePitchDetail,
+  usePitchOffers,
+  usePitches,
+  useRespondToOffer,
+  type PitchProject,
+} from '../lib/api'
+import { isSupabaseConfigured } from '../lib/env'
 import { formatCount } from '../lib/formatters'
 import { avatarInitials, projectPosterGradient } from '../lib/posterGradients'
 
@@ -77,9 +84,17 @@ export function ProjectDetailPage() {
   const [liked, setLiked] = useState(false)
   const [bookmarked, setBookmarked] = useState(false)
   const [likeBoost, setLikeBoost] = useState(0)
-  const [openPreview, setOpenPreview] = useState<PitchProjectMock | null>(null)
+  const [openPreview, setOpenPreview] = useState<PitchProject | null>(null)
   const [offerTab, setOfferTab] = useState<(typeof STATUS_TABS)[number]['id']>('all')
   const [draft, setDraft] = useState<OfferDraft>(EMPTY_DRAFT)
+
+  const { user } = useAuth()
+  const { data: allPitches = [] } = usePitches()
+  const { data: project = null, isLoading: projectLoading } = usePitch(projectId)
+  const { data: detail = null } = usePitchDetail(project)
+  const { data: remoteOffers = [] } = usePitchOffers(projectId)
+  const createOfferMutation = useCreateOffer()
+  const respondMutation = useRespondToOffer(projectId)
 
   // ESC = retour rapide vers le feed (utile en mode maquette).
   useEffect(() => {
@@ -102,18 +117,31 @@ export function ProjectDetailPage() {
     }
   }, [location.hash, location.pathname])
 
-  const project = useMemo(
-    () => MOCK_PITCH_PROJECTS.find((p) => p.id === projectId) ?? null,
-    [projectId],
-  )
-
-  const detail = useMemo(() => (project ? getProjectDetail(project) : null), [project])
-
-  // Offres locales — initialisées avec celles du mock puis enrichies par le formulaire
+  // Offres affichées : en mode réel = table `offers` (RLS), en mode mock =
+  // celles de la fiche + les offres ajoutées localement via le formulaire.
   const [offers, setOffers] = useState<ProjectOffer[]>(() => detail?.offers ?? [])
   useEffect(() => {
-    setOffers(detail?.offers ?? [])
-  }, [detail])
+    if (isSupabaseConfigured) {
+      setOffers(remoteOffers)
+    } else {
+      setOffers(detail?.offers ?? [])
+    }
+  }, [detail, remoteOffers])
+
+  // Chargement (mode réel)
+  if (projectLoading) {
+    return (
+      <AppShell lang={lang} onChangeLang={setLang}>
+        <div className="mx-auto w-full max-w-[1400px] px-3 pb-16 sm:px-6">
+          <div className="mt-6 animate-pulse space-y-4">
+            <div className="aspect-video w-full rounded-2xl bg-surface-strong" />
+            <div className="h-6 w-2/3 rounded bg-surface-strong" />
+            <div className="h-4 w-1/3 rounded bg-surface-strong" />
+          </div>
+        </div>
+      </AppShell>
+    )
+  }
 
   // Cas projet introuvable
   if (!project || !detail) {
@@ -143,7 +171,7 @@ export function ProjectDetailPage() {
   const initials = avatarInitials(project.title)
 
   const visibleOffers = offers.filter((offer) => offerTab === 'all' || offer.status === offerTab)
-  const recommended = MOCK_PITCH_PROJECTS.filter((p) => p.id !== project.id).slice(0, 5)
+  const recommended = allPitches.filter((p) => p.id !== project.id).slice(0, 5)
 
   const handleLike = () => {
     setLiked((prev) => {
@@ -185,15 +213,50 @@ export function ProjectDetailPage() {
     if (draft.reimburse) conditions.push('Clause de remboursement post-jalons')
     if (draft.message.trim()) conditions.push(draft.message.trim())
 
+    const amountLabel = `${amountNumber.toLocaleString('fr-FR')} ${project.currencyLabel}`
+    const finalConditions =
+      conditions.length > 0 ? conditions : ['Sans conditions particulières']
+
+    // Mode réel : insertion dans `offers` (nécessite d'être connecté).
+    if (isSupabaseConfigured) {
+      if (!user) {
+        window.alert('Connectez-vous (inscription OTP) pour faire une offre.')
+        navigate('/inscription')
+        return
+      }
+      createOfferMutation.mutate(
+        {
+          pitchId: project.id,
+          investorId: user.id,
+          investorName: user.phone ?? 'Investisseur PitchInvest',
+          amountLabel,
+          amountUsdEquivalent: amountNumber,
+          equityRequestedPct: equityNumber,
+          conditions: finalConditions,
+        },
+        {
+          onSuccess: () => {
+            setDraft(EMPTY_DRAFT)
+            setOfferTab('all')
+          },
+          onError: (error) => {
+            window.alert(`Envoi impossible : ${error.message}`)
+          },
+        },
+      )
+      return
+    }
+
+    // Mode maquette : offre locale uniquement.
     const newOffer: ProjectOffer = {
       id: `off-local-${Date.now()}`,
       investorName: 'Vous (maquette)',
       investorRole: 'Aperçu investisseur',
       investorCountry: 'PitchInvest',
-      amountLabel: `${amountNumber.toLocaleString('fr-FR')} ${project.currencyLabel}`,
+      amountLabel,
       amountUsdEquivalent: amountNumber,
       equityRequestedPct: equityNumber,
-      conditions: conditions.length > 0 ? conditions : ['Sans conditions particulières'],
+      conditions: finalConditions,
       status: 'pending',
       submittedAgoLabel: 'à l’instant',
       reputation: 5,
@@ -209,6 +272,9 @@ export function ProjectDetailPage() {
 
   const updateOfferStatus = (id: string, next: OfferStatus) => {
     setOffers((prev) => prev.map((offer) => (offer.id === id ? { ...offer, status: next } : offer)))
+    if (isSupabaseConfigured) {
+      respondMutation.mutate({ offerId: id, status: next })
+    }
   }
 
   return (
@@ -228,28 +294,32 @@ export function ProjectDetailPage() {
           <article className="min-w-0 space-y-6">
             {/* Lecteur principal */}
             <div className="overflow-hidden rounded-2xl bg-black">
-              <div
-                className="relative aspect-video w-full"
-                style={{ backgroundImage: gradient }}
-              >
-                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <button
-                    type="button"
-                    onClick={() => setOpenPreview(project)}
-                    aria-label="Ouvrir le lecteur plein écran"
-                    className="flex h-20 w-20 items-center justify-center rounded-full bg-white/90 text-ink shadow-lg transition hover:scale-105"
-                  >
-                    <PlayIcon size={32} />
-                  </button>
+              {hasPlayableVideo(project) ? (
+                <StreamPlayer project={project} />
+              ) : (
+                <div
+                  className="relative aspect-video w-full"
+                  style={{ backgroundImage: gradient }}
+                >
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setOpenPreview(project)}
+                      aria-label="Ouvrir le lecteur plein écran"
+                      className="flex h-20 w-20 items-center justify-center rounded-full bg-white/90 text-ink shadow-lg transition hover:scale-105"
+                    >
+                      <PlayIcon size={32} />
+                    </button>
+                  </div>
+                  <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
+                    <span className="h-2 w-2 rounded-full bg-brand" /> Pitch projet
+                  </span>
+                  <span className="absolute bottom-3 right-3 rounded-md bg-black/85 px-2 py-1 text-[12px] font-medium text-white">
+                    ≈ {project.pitchDurationMin} min · 720p
+                  </span>
                 </div>
-                <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
-                  <span className="h-2 w-2 rounded-full bg-brand" /> Pitch projet
-                </span>
-                <span className="absolute bottom-3 right-3 rounded-md bg-black/85 px-2 py-1 text-[12px] font-medium text-white">
-                  ≈ {project.pitchDurationMin} min · 720p
-                </span>
-              </div>
+              )}
             </div>
 
             {/* Titre + meta */}

@@ -1,9 +1,10 @@
 /**
  * Carte vidéo style YouTube : thumbnail 16/9 + ligne titre/chaîne/méta.
+ * Au survol, lecture muette du clip de prévisualisation (previewUrl).
  * Le clic ouvre la modale de prévisualisation (PitchVideoPreview).
  */
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { PitchProjectMock } from '../../content/mockProjects'
@@ -37,18 +38,85 @@ export function VideoCard({ project, onOpen, density = 'default' }: VideoCardPro
   const gradient = useMemo(() => projectPosterGradient(project.id), [project.id])
   const statusMeta = STATUS_META[project.status]
   const initials = avatarInitials(project.title)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const hoverTimer = useRef<number | null>(null)
+  const [previewing, setPreviewing] = useState(false)
 
   const isCompact = density === 'compact'
+  const thumbnailUrl = project.thumbnailUrl
+  const previewUrl = project.previewUrl
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    }
+  }, [])
+
+  const startPreview = () => {
+    if (!previewUrl) return
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = window.setTimeout(() => {
+      setPreviewing(true)
+      const node = videoRef.current
+      if (!node) return
+      node.currentTime = 0
+      void node.play().catch(() => {
+        /* autoplay bloqué : on garde la miniature */
+      })
+    }, 280)
+  }
+
+  const stopPreview = () => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = null
+    const node = videoRef.current
+    if (node) {
+      node.pause()
+      node.currentTime = 0
+    }
+    setPreviewing(false)
+  }
 
   return (
     <article className="group flex flex-col">
       <button
         type="button"
         onClick={onOpen}
+        onMouseEnter={startPreview}
+        onMouseLeave={stopPreview}
+        onFocus={startPreview}
+        onBlur={stopPreview}
         aria-label={`Ouvrir le pitch « ${project.title} »`}
         className="relative block w-full overflow-hidden rounded-xl bg-surface-invert outline-none ring-accent transition focus-visible:ring-2"
       >
-        <div className="relative aspect-video w-full" style={{ backgroundImage: gradient }}>
+        <div
+          className="relative aspect-video w-full bg-cover bg-center"
+          style={thumbnailUrl ? undefined : { backgroundImage: gradient }}
+        >
+          {thumbnailUrl && (
+            <img
+              src={thumbnailUrl}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
+
+          {previewUrl && (
+            <video
+              ref={videoRef}
+              src={previewUrl}
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              poster={thumbnailUrl ?? undefined}
+              className={[
+                'absolute inset-0 h-full w-full object-cover transition-opacity duration-200',
+                previewing ? 'opacity-100' : 'opacity-0',
+              ].join(' ')}
+            />
+          )}
+
           {/* Voile sombre subtil pour lisibilité titre overlay éventuel */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-black/15" />
 
@@ -65,8 +133,13 @@ export function VideoCard({ project, onOpen, density = 'default' }: VideoCardPro
             </span>
           )}
 
-          {/* Pastille play centrée au hover */}
-          <span className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
+          {/* Pastille play centrée au hover — masquée pendant la preview vidéo */}
+          <span
+            className={[
+              'absolute inset-0 flex items-center justify-center transition',
+              previewing ? 'opacity-0' : 'opacity-0 group-hover:opacity-100',
+            ].join(' ')}
+          >
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-white">
               <PlayIcon size={26} />
             </span>

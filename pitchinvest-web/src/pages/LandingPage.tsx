@@ -316,7 +316,17 @@ function FeaturedHero({
           aria-label={`Lire le pitch en avant : ${project.title}`}
           className="group relative block w-full overflow-hidden rounded-2xl bg-surface-invert outline-none ring-accent focus-visible:ring-2"
         >
-          <div className="relative aspect-video w-full" style={{ backgroundImage: gradient }}>
+          <div
+            className="relative aspect-video w-full bg-cover bg-center"
+            style={project.thumbnailUrl ? undefined : { backgroundImage: gradient }}
+          >
+            {project.thumbnailUrl && (
+              <img
+                src={project.thumbnailUrl}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-tr from-black/55 via-black/15 to-transparent" />
             <span className="absolute left-4 top-4 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
               <span className="h-2 w-2 rounded-full bg-brand" /> En avant

@@ -17,6 +17,14 @@ const FLW_REDIRECT_URL = (
   import.meta.env.VITE_FLUTTERWAVE_REDIRECT_URL ?? ''
 ).trim()
 
+// Code client Cloudflare Stream (sous-domaine customer-<code>.cloudflarestream.com)
+const CF_STREAM_CUSTOMER_CODE = (
+  import.meta.env.VITE_CF_STREAM_CUSTOMER_CODE ?? ''
+).trim()
+
+// URL WebSocket LiveKit (wss://<projet>.livekit.cloud)
+const LIVEKIT_URL = (import.meta.env.VITE_LIVEKIT_URL ?? '').trim()
+
 export const env = {
   supabase: {
     url: SUPABASE_URL,
@@ -25,6 +33,12 @@ export const env = {
   flutterwave: {
     publicKey: FLW_PUBLIC_KEY,
     redirectUrl: FLW_REDIRECT_URL || undefined,
+  },
+  cloudflareStream: {
+    customerCode: CF_STREAM_CUSTOMER_CODE,
+  },
+  livekit: {
+    url: LIVEKIT_URL,
   },
 } as const
 
@@ -35,6 +49,12 @@ export const isSupabaseConfigured: boolean =
 /** `true` dès qu'une clé publique sandbox/live Flutterwave est fournie. */
 export const isFlutterwaveConfigured: boolean =
   FLW_PUBLIC_KEY.startsWith('FLWPUBK')
+
+/** `true` si le code client Cloudflare Stream est fourni (lecture vidéo réelle). */
+export const isStreamConfigured: boolean = CF_STREAM_CUSTOMER_CODE.length > 0
+
+/** `true` si l'URL LiveKit est fournie (live WebRTC réel). */
+export const isLivekitConfigured: boolean = LIVEKIT_URL.startsWith('ws')
 
 if (import.meta.env.DEV) {
   if (!isSupabaseConfigured) {

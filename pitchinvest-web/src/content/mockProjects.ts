@@ -2,6 +2,8 @@
  * Jeu de données vidéos pitch — aucune API, sert aussi les filtres / recommandations.
  */
 
+import { getPitchMedia } from './pitchMedia'
+
 export type ProjectStatusMock = 'recherche' | 'deal_encours' | 'finance'
 
 export interface PitchProjectMock {
@@ -29,6 +31,10 @@ export interface PitchProjectMock {
   tailorFit: boolean
   /** Petit résumé projet pour la future fiche détaillée. */
   synopsis: string
+  /** Miniature 16/9 (Unsplash en démo, Cloudflare Stream en prod). */
+  thumbnailUrl?: string | null
+  /** Clip MP4 de lecture / prévisualisation au survol. */
+  previewUrl?: string | null
 }
 
 export const SECTOR_FILTERS = [
@@ -101,7 +107,7 @@ export const AMOUNT_BUCKETS_META = [
 
 export type AmountBucketId = (typeof AMOUNT_BUCKETS_META)[number]['id']
 
-export const MOCK_PITCH_PROJECTS: PitchProjectMock[] = [
+const MOCK_PITCH_PROJECTS_BASE: PitchProjectMock[] = [
   {
     id: 'pa-nova',
     title: 'AgriTwin · irrigation solaire précise',
@@ -312,3 +318,10 @@ export const MOCK_PITCH_PROJECTS: PitchProjectMock[] = [
     synopsis: 'Programme hybride + kits relais téléphone entrée de gamme offline.',
   },
 ]
+
+export const MOCK_PITCH_PROJECTS: PitchProjectMock[] = MOCK_PITCH_PROJECTS_BASE.map(
+  (project) => ({
+    ...project,
+    ...getPitchMedia(project.id),
+  }),
+)
