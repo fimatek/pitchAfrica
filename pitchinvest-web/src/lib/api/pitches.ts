@@ -238,6 +238,20 @@ export async function attachPitchVideo(
   if (error) throw error
 }
 
+/** Rattache une vidéo MP4 hébergée (repli Storage) et la rend lisible tout de suite. */
+export async function attachPitchPreview(
+  pitchId: string,
+  previewUrl: string,
+): Promise<void> {
+  const supabase = getSupabase()
+  if (!supabase) return
+  const { error } = await supabase
+    .from('pitches')
+    .update({ preview_url: previewUrl, video_status: 'ready' })
+    .eq('id', pitchId)
+  if (error) throw error
+}
+
 /** Incrémente le compteur de vues (RPC security definer). */
 export async function incrementPitchViews(pitchId: string): Promise<void> {
   const supabase = getSupabase()

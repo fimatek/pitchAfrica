@@ -13,6 +13,10 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
+import {
+  cloudflareErrorMessage,
+  resolveCloudflareAccountId,
+} from '../_shared/cloudflare.ts'
 import { handleOptions, jsonResponse } from '../_shared/cors.ts'
 
 const CF_ACCOUNT_ID = Deno.env.get('CF_ACCOUNT_ID') ?? ''
@@ -51,9 +55,15 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: 'Pitch introuvable ou non autorisé.' }, 403)
   }
 
+  const account = await resolveCloudflareAccountId(CF_STREAM_TOKEN, CF_ACCOUNT_ID)
+  if (!account.id) {
+    console.error('[stream-upload-url] compte Cloudflare :', account.error)
+    return jsonResponse({ error: account.error }, 503)
+  }
+
   // Direct Creator Upload : https://developers.cloudflare.com/stream/uploading-videos/direct-creator-uploads/
   const cfResponse = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/stream/direct_upload`,
+    `https://api.cloudflare.com/client/v4/accounts/${account.id}/stream/direct_upload`,
     {
       method: 'POST',
       headers: {
@@ -70,8 +80,12 @@ Deno.serve(async (req) => {
 
   const cfResult = await cfResponse.json()
   if (!cfResponse.ok || !cfResult?.success) {
+    const detail = cloudflareErrorMessage(cfResult)
     console.error('[stream-upload-url] échec Cloudflare :', JSON.stringify(cfResult))
-    return jsonResponse({ error: 'Échec de création de l’upload Cloudflare.' }, 502)
+    return jsonResponse(
+      { error: `Échec de création de l’upload Cloudflare. ${detail}` },
+      502,
+    )
   }
 
   // Marque le pitch en cours d'upload (service role pour ignorer la RLS UPDATE).

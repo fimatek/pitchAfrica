@@ -17,7 +17,7 @@
 | `verify-flutterwave` | Vérifie une transaction après le callback front | `FLW_SECRET_KEY` |
 | `flutterwave-webhook` | Webhook Flutterwave (source de vérité paiements) | `FLW_SECRET_HASH` |
 | `livekit-token` | Génère un token LiveKit selon le rôle | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL` |
-| `stream-upload-url` | URL d'upload direct Cloudflare Stream | `CF_ACCOUNT_ID`, `CF_STREAM_TOKEN` |
+| `stream-upload-url` | URL d'upload direct Cloudflare Stream | `CF_ACCOUNT_ID` (ID hex 32 car., pas le nom du compte), `CF_STREAM_TOKEN` (permission Stream Edit). Stream doit être activé sur le compte. Le code client `VITE_CF_STREAM_CUSTOMER_CODE` n’est pas l’Account ID. Si Stream n’est pas activé, le front envoie la vidéo dans le bucket Storage `pitch-videos`. |
 | `stream-webhook` | Webhook Cloudflare Stream (vidéo prête) | `CF_WEBHOOK_SECRET` |
 | `livekit-egress` | Enregistrement live → replay Cloudflare Stream | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL`, `CF_ACCOUNT_ID`, `CF_STREAM_TOKEN` |
 
@@ -41,6 +41,16 @@ un clic sur le lien de confirmation affiche alors une page 404.
 
 Ne pas lancer `supabase config push` depuis ce dépôt : le `site_url` local
 écraserait la production avec `http://localhost:5173`.
+
+## Cloudflare Stream
+
+`CF_ACCOUNT_ID` est l’identifiant hexadécimal du compte (32 caractères), visible
+dans l’URL du dashboard. Ce n’est ni le nom du compte (`Fimatek`), ni le code
+client `customer-<code>.cloudflarestream.com`.
+
+L’upload API échoue avec `Cloudflare Stream not enabled` tant que Stream n’est
+pas souscrit sur le compte. Dans ce cas, la publication utilise le bucket
+Storage `pitch-videos` et `preview_url`.
 
 ## Hook SMS (Auth)
 

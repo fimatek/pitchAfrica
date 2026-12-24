@@ -1,6 +1,6 @@
 /**
- * Modale « Publier un pitch » — crée la ligne `pitches` puis uploade la vidéo
- * directement vers Cloudflare Stream (Direct Creator Upload).
+ * Modale « Publier un pitch » — crée la ligne `pitches` puis envoie la vidéo
+ * vers Cloudflare Stream, ou vers Storage si Stream n’est pas disponible.
  * Visible uniquement en mode réel (Supabase configuré + utilisateur connecté).
  */
 
@@ -10,7 +10,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useCreatePitch } from '../../lib/api'
 import { uploadPitchVideo } from '../../lib/api/video'
 import { SECTOR_FILTERS, COUNTRY_FILTERS } from '../../content/mockProjects'
-import { isStreamConfigured } from '../../lib/env'
+import { isSupabaseConfigured } from '../../lib/env'
 
 import { PitchButton } from '../PitchButton'
 import { CloseIcon } from '../yt/Icon'
@@ -65,7 +65,7 @@ export function PitchUploadModal({ open, onClose }: PitchUploadModalProps) {
         synopsis: synopsis.trim(),
       })
 
-      if (file && isStreamConfigured) {
+      if (file && isSupabaseConfigured) {
         await uploadPitchVideo(pitch.id, file, setProgress)
       }
       setStep('done')
@@ -117,8 +117,8 @@ export function PitchUploadModal({ open, onClose }: PitchUploadModalProps) {
         {step === 'done' && (
           <div className="mt-6 space-y-4">
             <p className="rounded-xl bg-emerald-50 p-4 text-[14px] text-emerald-700">
-              Pitch publié ! La vidéo sera lisible dès la fin du transcodage
-              (généralement moins d’une minute).
+              Pitch publié ! La vidéo est en ligne, ou le sera dès la fin du
+              transcodage si Cloudflare Stream est actif.
             </p>
             <PitchButton fullWidth onClick={onClose}>
               Fermer
@@ -225,12 +225,12 @@ export function PitchUploadModal({ open, onClose }: PitchUploadModalProps) {
 
             <label className="block text-[13px]">
               <span className="font-medium text-ink-muted">
-                Vidéo du pitch {isStreamConfigured ? '(mp4/webm, 3 min max)' : '(désactivé : Cloudflare Stream non configuré)'}
+                Vidéo du pitch {isSupabaseConfigured ? '(mp4/webm, 3 min max)' : '(désactivé en mode maquette)'}
               </span>
               <input
                 type="file"
                 accept="video/*"
-                disabled={!isStreamConfigured}
+                disabled={!isSupabaseConfigured}
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 className="mt-1 w-full rounded-lg border border-dashed border-border px-3 py-2 text-[13px] file:mr-3 file:rounded-md file:border-0 file:bg-brand file:px-3 file:py-1.5 file:text-[13px] file:font-medium file:text-white"
               />

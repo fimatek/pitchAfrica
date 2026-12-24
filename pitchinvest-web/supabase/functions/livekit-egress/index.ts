@@ -16,6 +16,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { EgressClient, StreamProtocol } from 'https://esm.sh/livekit-server-sdk@2'
 
+import {
+  cloudflareErrorMessage,
+  resolveCloudflareAccountId,
+} from '../_shared/cloudflare.ts'
 import { handleOptions, jsonResponse } from '../_shared/cors.ts'
 
 const LIVEKIT_URL = Deno.env.get('LIVEKIT_URL') ?? ''
@@ -80,8 +84,13 @@ Deno.serve(async (req) => {
   }
 
   // 1) Live Input Cloudflare Stream avec enregistrement automatique.
+  const account = await resolveCloudflareAccountId(CF_STREAM_TOKEN, CF_ACCOUNT_ID)
+  if (!account.id) {
+    return jsonResponse({ error: account.error }, 503)
+  }
+
   const cfResponse = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/stream/live_inputs`,
+    `https://api.cloudflare.com/client/v4/accounts/${account.id}/stream/live_inputs`,
     {
       method: 'POST',
       headers: {
@@ -96,8 +105,12 @@ Deno.serve(async (req) => {
   )
   const cfResult = await cfResponse.json()
   if (!cfResponse.ok || !cfResult?.success) {
+    const detail = cloudflareErrorMessage(cfResult)
     console.error('[livekit-egress] échec live input :', JSON.stringify(cfResult))
-    return jsonResponse({ error: 'Échec de création du Live Input Cloudflare.' }, 502)
+    return jsonResponse(
+      { error: `Échec de création du Live Input Cloudflare. ${detail}` },
+      502,
+    )
   }
   const rtmps = cfResult.result.rtmps // { url, streamKey }
 
